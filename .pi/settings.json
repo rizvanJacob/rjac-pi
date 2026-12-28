@@ -1,6 +1,6 @@
 {
   "packages": [
-    "npm:@dotc/pi-lockdown",
+    "npm:@rjac/pi-lockdown",
     "npm:@plannotator/pi-extension",
     "npm:@dotc/pi-platform-ai-provider",
     "npm:@dotc/pi-core"

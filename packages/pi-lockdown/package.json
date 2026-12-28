@@ -1,8 +1,8 @@
 {
-  "name": "@dotc/pi-lockdown",
+  "name": "@rjac/pi-lockdown",
   "version": "0.1.0",
   "description": "A Pi extension to add security constraints to agent tool usage.",
-  "author": "DOTC",
+  "author": "R Jacob",
   "license": "MIT",
   "keywords": [
     "pi-lockdown",
