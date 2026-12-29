@@ -90,7 +90,7 @@ No changes to `schema.ts`.
   - the report line and the follow-up line;
   - the description.
 - [x] 5. `control.ts`: `send` records turns; update the description.
-- [ ] 6. `sweep.ts` + registration in `index.ts`.
+- [x] 6. `sweep.ts` + registration in `index.ts`.
 - [ ] 7. `README.md`:
   - the safe-kill sweep and when it runs;
   - deliberate `kill`;

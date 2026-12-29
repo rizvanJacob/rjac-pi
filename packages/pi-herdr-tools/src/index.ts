@@ -10,6 +10,7 @@ import { Type } from 'typebox'
 import { HC_SKILL } from './constants'
 import type { ProgramAllowlist } from './settings'
 import { readChildEnvSetting, readProgramsSetting } from './settings'
+import { sweepChildren } from './sweep'
 import { registerAgentTool } from './tools/agent'
 import { registerManageTools } from './tools/control'
 import { registerObserveTools } from './tools/observe'
@@ -24,6 +25,11 @@ export default function (pi: ExtensionAPI) {
     const settings = pi.getSettings()
     programs = readProgramsSetting(settings)
     childEnv = readChildEnvSetting(settings)
+  })
+
+  // The parent can no longer send follow-ups once its run settles.
+  pi.on('agent_settled', async (_event, ctx) => {
+    await sweepChildren(pi, ctx.cwd)
   })
 
   pi.registerTool({
