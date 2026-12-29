@@ -94,8 +94,29 @@ The difference is the child:
 reads that sentinel and falls back to the last non-empty lines of the screen. A `blocked` child ends
 the wait immediately and is reported as needing input, with its address.
 
-It leaves the child running when it finishes, so the person can keep talking to it. A `kill` action
-ends it and its tree.
+### Child cleanup
+
+The child stays running after `hc_agent` returns, so the parent can follow up with
+`hc_manage_subagent` `send` within the same run.
+
+- **Safe-kill sweep**: when the parent's run settles (Pi's `agent_settled`), every child this session
+  started that is idle/done and that no person used is ended with `hc kill` then `hc rm`. Skipped:
+  `working` or `blocked` children (re-checked at the next settle), `error` children and ones that
+  failed delivery or timed out (their screen holds the reason), and children a person used.
+- **How "a person used it" is told**: herdr-core's `turn` counter goes up each time the status leaves
+  `working`. The parent records the turn of each of its own sends (`hc send --json`); a turn past the
+  one the parent's last run ended on means someone else ran one. Any doubt (a missing turn, an
+  unparsable result) counts as used, so the child is kept.
+- The `hc_agent` result shows `interrupted by person: yes/no` per child, and ends with a
+  follow-up/auto-close line for a child the sweep will close.
+- **Deliberate end**: `hc_manage_subagent` `kill` then `rm` still ends any of this session's children
+  at any time, unguarded.
+- **People**: a child a person used is never auto-closed; close it with `/quit` in its tab (the next
+  sweep forgets its record).
+- **Known misses** (both keep the child or miss a person): a person steering or pressing Escape inside
+  a parent-run turn adds no turn, so it is not seen; a session reload empties the ledger and spawned
+  set, so every existing child is outside the sweep and kept.
+- The sweep is best-effort: failures keep the child and never surface in the session.
 
 `subagent` is unchanged and stays the right tool for pure context isolation with no visible terminal,
 and for sessions outside Herdr.

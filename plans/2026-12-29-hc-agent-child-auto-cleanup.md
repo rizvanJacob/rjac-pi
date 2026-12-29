@@ -91,7 +91,7 @@ No changes to `schema.ts`.
   - the description.
 - [x] 5. `control.ts`: `send` records turns; update the description.
 - [x] 6. `sweep.ts` + registration in `index.ts`.
-- [ ] 7. `README.md`:
+- [x] 7. `README.md`:
   - the safe-kill sweep and when it runs;
   - deliberate `kill`;
   - `/quit` for people;
