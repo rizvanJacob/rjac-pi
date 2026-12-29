@@ -59,7 +59,7 @@ No changes to `schema.ts`.
 
 > After **EACH STEP**: run code quality checks (via the `code-quality-checker` subagent: lint:fix, format:fix, check-types), then commit. The commit includes plan-file updates (mark steps done).
 
-- [ ] 0. **Pre-build verification**. Dispatch a throwaway child and check:
+- [x] 0. **Pre-build verification**. Dispatch a throwaway child and check:
   - The `hc send --wait --json` and `hc send --json` shapes, and how `not_started` appears.
   - Whether `hc ls --json` records include `turn`.
   - `hc get --json` `turn` at each point below:
@@ -74,7 +74,13 @@ No changes to `schema.ts`.
 
   Record the results here and adjust the parsers if needed.
 
-- [ ] 1. `interruption.ts` + tests. `wasInterrupted` cases: equal turns, higher turn, missing values, already marked. `sweepDecision` cases: each status, interrupted, gone.
+  Results (from `hc schema`, `/tmp/hc-schema.json`, herdr-core 0.1.23, and the RFC's `t4j` live test):
+  - `SendResult`: `{ turn (required), started?, status?, wait?: WaitResult | null }`. `WaitResult`: `{ terminal, ended, reason, turn, status?, ... }`; `not_started` is `wait.reason`.
+  - `hc ls --json` is `ListResult.terminals: Terminal[]`, and `Terminal.turn` (default 0) is present, so the sweep uses one `hc ls --json`.
+  - `turn` goes up each time the status leaves `working`; a person's runs raise it too (`t4j`).
+  - Still unverified live (fail safe either way, checked in step 8): the exact +1 per follow-up, retry/compaction bumps, tab closing on `kill` + `rm`.
+
+- [x] 1. `interruption.ts` + tests. `wasInterrupted` cases: equal turns, higher turn, missing values, already marked. `sweepDecision` cases: each status, interrupted, gone.
 - [ ] 2. `hc.ts` parsers + tests with fixture JSON, including malformed output.
 - [ ] 3. `ownership.ts` ledger + tests.
 - [ ] 4. `agent.ts`:
