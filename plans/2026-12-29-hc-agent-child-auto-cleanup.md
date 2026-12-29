@@ -81,7 +81,7 @@ No changes to `schema.ts`.
   - Still unverified live (fail safe either way, checked in step 8): the exact +1 per follow-up, retry/compaction bumps, tab closing on `kill` + `rm`.
 
 - [x] 1. `interruption.ts` + tests. `wasInterrupted` cases: equal turns, higher turn, missing values, already marked. `sweepDecision` cases: each status, interrupted, gone.
-- [ ] 2. `hc.ts` parsers + tests with fixture JSON, including malformed output.
+- [x] 2. `hc.ts` parsers + tests with fixture JSON, including malformed output.
 - [ ] 3. `ownership.ts` ledger + tests.
 - [ ] 4. `agent.ts`:
   - read the baseline turn;

@@ -5,8 +5,10 @@ import {
   envPrefix,
   extractAddress,
   extractResult,
+  extractSendResult,
   extractTerminals,
   isValidAddress,
+  readTurn,
   stripAnsi,
   truncate,
   withEnv,
@@ -51,6 +53,53 @@ describe('extractTerminals', () => {
     expect(extractTerminals('[{"address":"t1"}]')).toEqual([{ address: 't1' }])
     expect(extractTerminals('{"terminals":[{"address":"t2"}]}')).toEqual([{ address: 't2' }])
     expect(extractTerminals('not json')).toEqual([])
+  })
+})
+
+describe('extractSendResult', () => {
+  it('reads a plain send', () => {
+    expect(extractSendResult('{"turn":4,"started":true,"status":"idle"}')).toEqual({ turn: 4 })
+  })
+
+  it('reads the wait turn', () => {
+    const json =
+      '{"turn":2,"wait":{"terminal":"t3","ended":true,"reason":"status","status":"idle","turn":3,"children":[]}}'
+    expect(extractSendResult(json)).toEqual({ turn: 2, waitTurn: 3, notStarted: false })
+  })
+
+  it('flags a run that never started', () => {
+    const json = '{"turn":2,"wait":{"terminal":"t3","ended":true,"reason":"not_started","turn":2}}'
+    expect(extractSendResult(json)).toEqual({ turn: 2, waitTurn: 2, notStarted: true })
+  })
+
+  it('handles a null wait', () => {
+    expect(extractSendResult('{"turn":2,"wait":null}')).toEqual({ turn: 2 })
+  })
+
+  it('returns empty for malformed input', () => {
+    expect(extractSendResult('not json')).toEqual({})
+    expect(extractSendResult('')).toEqual({})
+    expect(extractSendResult('[1]')).toEqual({})
+  })
+
+  it('ignores invalid turns', () => {
+    expect(extractSendResult('{"turn":"4"}')).toEqual({})
+    expect(extractSendResult('{"turn":-1}')).toEqual({})
+    expect(extractSendResult('{"turn":1.5}')).toEqual({})
+  })
+})
+
+describe('readTurn', () => {
+  it('accepts non-negative integers', () => {
+    expect(readTurn({ turn: 7 })).toBe(7)
+    expect(readTurn({ turn: 0 })).toBe(0)
+  })
+
+  it('rejects everything else', () => {
+    expect(readTurn({})).toBeUndefined()
+    expect(readTurn({ turn: '1' })).toBeUndefined()
+    expect(readTurn({ turn: -1 })).toBeUndefined()
+    expect(readTurn(undefined)).toBeUndefined()
   })
 })
 

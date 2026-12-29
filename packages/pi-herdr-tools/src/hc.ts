@@ -130,6 +130,31 @@ export function readLabel(record: Record<string, unknown>, key: string): string 
   return readString(nested, 'name') ?? readString(nested, 'key')
 }
 
+/** Turns from `hc send --json`: when the text went in, and with `--wait` the turn that run ended on. */
+export interface SendTurns {
+  turn?: number | undefined
+  waitTurn?: number | undefined
+  notStarted?: boolean | undefined
+}
+
+/** A record's `turn`, only if it is a non-negative integer. */
+export function readTurn(record: Record<string, unknown> | undefined): number | undefined {
+  const turn = record?.turn
+  return typeof turn === 'number' && Number.isInteger(turn) && turn >= 0 ? turn : undefined
+}
+
+/** Parse `hc send --json` stdout; malformed or missing fields are left undefined. */
+export function extractSendResult(stdout: string): SendTurns {
+  const record = asRecord(parseJson(stdout))
+  if (!record) return {}
+  const wait = asRecord(record.wait)
+  return {
+    turn: readTurn(record),
+    waitTurn: readTurn(wait),
+    notStarted: wait ? wait.reason === 'not_started' : undefined,
+  }
+}
+
 const TERMINAL_KEYS = ['terminals', 'items', 'list', 'data']
 
 /** `hc ls --json` records: an array, or an array under one of the wrapper keys. */
