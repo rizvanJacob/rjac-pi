@@ -36,9 +36,11 @@ import {
   errorResult,
   extractAddress,
   extractResult,
+  extractSendResult,
   extractTerminals,
   failureText,
   readString,
+  readTurn,
   runHc,
   sleep,
   stripAnsi,
@@ -46,7 +48,8 @@ import {
   truncate,
   withEnv,
 } from '../hc'
-import { rememberSpawned } from '../ownership'
+import { sweepDecision, wasInterrupted } from '../interruption'
+import { markKept, recordBaseline, recordSend, recordSettled, rememberSpawned, turnState } from '../ownership'
 import { AgentParams } from '../schema'
 import { lockdownMissingMessage, resolveChildProfile } from '../settings'
 
@@ -60,6 +63,10 @@ interface DispatchResult {
   status: string | null
   output: string
   error: string | undefined
+  /** Null until a child exists. */
+  interrupted: boolean | null
+  /** The end-of-turn sweep may close this child. */
+  autoClose: boolean
 }
 
 interface ToolReport {
@@ -163,6 +170,7 @@ interface TerminalState {
   found: boolean
   status: string | undefined
   error: string | undefined
+  turn: number | undefined
 }
 
 async function terminalState(
@@ -172,11 +180,12 @@ async function terminalState(
   signal: AbortSignal | undefined,
 ): Promise<TerminalState> {
   const result = await runHc(pi, ['ls', '--json'], { cwd: ctx.cwd, signal })
-  if (result.code !== 0) return { found: false, status: undefined, error: failureText(result, 'hc ls failed') }
+  if (result.code !== 0)
+    return { found: false, status: undefined, error: failureText(result, 'hc ls failed'), turn: undefined }
 
   const record = extractTerminals(result.stdout).find((item) => readString(item, 'address') === address)
-  if (!record) return { found: false, status: undefined, error: undefined }
-  return { found: true, status: readString(record, 'status'), error: undefined }
+  if (!record) return { found: false, status: undefined, error: undefined, turn: undefined }
+  return { found: true, status: readString(record, 'status'), error: undefined, turn: readTurn(record) }
 }
 
 async function waitForSettle(
@@ -184,19 +193,23 @@ async function waitForSettle(
   ctx: ExtensionToolContext,
   address: string,
   signal: AbortSignal | undefined,
-): Promise<{ status: string | undefined; error: string | undefined }> {
+): Promise<{ status: string | undefined; error: string | undefined; turn: number | undefined }> {
   const deadline = Date.now() + DISPATCH_TIMEOUT_MS
   while (true) {
     const state = await terminalState(pi, ctx, address, signal)
-    if (state.error !== undefined) return { status: undefined, error: state.error }
+    if (state.error !== undefined) return { status: undefined, error: state.error, turn: undefined }
     if (!state.found) {
-      return { status: undefined, error: `Terminal ${address} is gone before reporting a result.` }
+      return { status: undefined, error: `Terminal ${address} is gone before reporting a result.`, turn: undefined }
     }
     if (state.status !== undefined && state.status !== 'working') {
-      return { status: state.status, error: undefined }
+      return { status: state.status, error: undefined, turn: state.turn }
     }
     if (Date.now() >= deadline) {
-      return { status: state.status, error: `Timed out after ${DISPATCH_TIMEOUT_MS} ms waiting for ${address}.` }
+      return {
+        status: state.status,
+        error: `Timed out after ${DISPATCH_TIMEOUT_MS} ms waiting for ${address}.`,
+        turn: state.turn,
+      }
     }
     await sleep(WAIT_POLL_MS, signal)
   }
@@ -211,22 +224,23 @@ async function waitForReady(
   ctx: ExtensionToolContext,
   address: string,
   signal: AbortSignal | undefined,
-): Promise<boolean> {
+): Promise<{ ready: boolean; turn: number | undefined }> {
   const deadline = Date.now() + READY_TIMEOUT_MS
   while (Date.now() < deadline) {
     const state = await terminalState(pi, ctx, address, signal)
-    if (state.error !== undefined) return false
-    if (!state.found) return false
-    if (state.status !== undefined) return true
+    if (state.error !== undefined) return { ready: false, turn: undefined }
+    if (!state.found) return { ready: false, turn: undefined }
+    if (state.status !== undefined) return { ready: true, turn: state.turn }
     await sleep(READY_POLL_MS, signal)
   }
-  return false
+  return { ready: false, turn: undefined }
 }
 
 /**
  * Wait for readiness, then `hc send --wait`, which reports `not_started` instead of dropping the
  * message into a booting TUI. On `not_started`, read before resending: the manual warns that a
- * failed send may still have arrived, and a blind resend would run the task twice.
+ * failed send may still have arrived, and a blind resend would run the task twice. The turns it sees
+ * go into the ownership ledger for the end-of-turn sweep.
  */
 async function deliverTask(
   pi: ExtensionAPI,
@@ -236,13 +250,27 @@ async function deliverTask(
   signal: AbortSignal | undefined,
 ): Promise<string | undefined> {
   for (let attempt = 1; attempt <= DELIVERY_ATTEMPTS; attempt++) {
-    if (!(await waitForReady(pi, ctx, address, signal))) {
+    const ready = await waitForReady(pi, ctx, address, signal)
+    if (!ready.ready) {
       return `${address} did not report ready within ${READY_TIMEOUT_MS} ms.`
     }
+    if (attempt === 1) recordBaseline(address, ready.turn)
 
-    const sent = await runHc(pi, ['send', '--wait', address, `Task: ${task}`], { cwd: ctx.cwd, signal })
+    const sent = await runHc(pi, ['send', '--wait', '--json', address, `Task: ${task}`], {
+      cwd: ctx.cwd,
+      signal,
+    })
     if (sent.code !== 0) return failureText(sent, `Could not deliver the task to ${address}`)
-    if (!stripAnsi(sent.stdout).includes(NOT_STARTED_MARKER)) return undefined
+    const turns = extractSendResult(sent.stdout)
+    recordSend(address, turns.turn)
+    const notStarted = turns.notStarted ?? stripAnsi(sent.stdout).includes(NOT_STARTED_MARKER)
+    if (!notStarted) {
+      // Only a wait that saw the run end carries its end turn; a timed-out wait would report the start turn and wrongly flag a person.
+      if (turns.waitTurn !== undefined && turns.turn !== undefined && turns.waitTurn > turns.turn) {
+        recordSettled(address, turns.waitTurn)
+      }
+      return undefined
+    }
 
     const screen = await readScreen(pi, ctx, address, READ_LINES, signal)
     if (screen.includes(task)) return undefined
@@ -263,6 +291,8 @@ async function runDispatch(options: DispatchOptions): Promise<DispatchResult> {
     status: null,
     output: '',
     error: undefined,
+    interrupted: null,
+    autoClose: false,
   }
 
   let promptDir: string | null = null
@@ -312,6 +342,7 @@ async function runDispatch(options: DispatchOptions): Promise<DispatchResult> {
     const deliveryError = await deliverTask(pi, ctx, address, task, signal)
     if (deliveryError !== undefined) {
       result.error = deliveryError
+      markKept(address)
       // The child's screen is where the reason lives (a missing API key, a TLS error, a dialog).
       result.output = await readScreen(pi, ctx, address, READ_LINES, signal)
       return result
@@ -319,6 +350,10 @@ async function runDispatch(options: DispatchOptions): Promise<DispatchResult> {
 
     const settled = await waitForSettle(pi, ctx, address, signal)
     result.status = settled.status ?? null
+    if (settled.error !== undefined || settled.status === 'error') markKept(address)
+    const state = turnState(address)
+    result.interrupted = wasInterrupted(state, settled.turn)
+    result.autoClose = sweepDecision({ status: settled.status, turn: settled.turn }, state) === 'kill'
     if (settled.error !== undefined) {
       result.error = settled.error
     } else if (settled.status === 'error') {
@@ -373,6 +408,16 @@ function toolNotes(tools: ToolReport): string {
   return notes.join('\n')
 }
 
+/** The interruption line and, for a child the sweep may close, the follow-up deadline. */
+function childNotes(result: DispatchResult): { interrupted: string; followUp: string } {
+  return {
+    interrupted: result.interrupted === null ? '' : `interrupted by person: ${result.interrupted ? 'yes' : 'no'}`,
+    followUp: result.autoClose
+      ? `Follow up with \`hc_manage_subagent\` \`send\` if you need more from \`${result.address}\`. Otherwise it is closed automatically when your turn ends, unless a person has used it.`
+      : '',
+  }
+}
+
 function renderResults(mode: Mode, results: DispatchResult[]): string {
   const summary = results.map((result, index) => {
     const where = result.address ? ` @${result.address}` : ''
@@ -386,7 +431,10 @@ function renderResults(mode: Mode, results: DispatchResult[]): string {
     const head = `${index + 1}. ${result.agent}${where} — ${result.error !== undefined ? 'failed' : (result.status ?? 'unknown')}`
     const body =
       result.error !== undefined ? `error: ${result.error}\n${result.output}` : result.output || '(no output)'
-    return `${head}\n${body}`
+    const notes = childNotes(result)
+    const interrupted = notes.interrupted ? `\n${notes.interrupted}` : ''
+    const followUp = notes.followUp ? `\n\n${notes.followUp}` : ''
+    return `${head}${interrupted}\n${body}${followUp}`
   })
 
   return [`${mode} results (${results.length}):`, ...shown, '', ...sections].join('\n')
@@ -399,7 +447,8 @@ export function registerAgentTool(pi: ExtensionAPI, getChildEnv: () => string[])
     description:
       'Dispatch an agent definition as a visible Herdr sub-agent: `hc run` starts an interactive `pi` under the calling ' +
       'terminal, `hc send` types in the task, and the answer comes back once the agent settles. Same agent definitions and ' +
-      'single/parallel/chain modes as `subagent`, but the child appears in Herdr and can be steered.',
+      'single/parallel/chain modes as `subagent`, but the child appears in Herdr and can be steered.' +
+      ' Each idle child is closed automatically when your turn ends, unless a person has used it or it is blocked or failed; if required, follow up with `hc_manage_subagent` `send` before then.',
     parameters: AgentParams,
     async execute(toolCallId, params, signal, _onUpdate, ctx) {
       const hasChain = Array.isArray(params.chain) && params.chain.length > 0
@@ -490,9 +539,12 @@ export function registerAgentTool(pi: ExtensionAPI, getChildEnv: () => string[])
         const joins = [joinTools(agent.tools, profile.toolNames)]
         const tools = mergeJoins(joins)
         const result = await runFor(agent, task, dispatchCwd)
+        const notes = childNotes(result)
         const text = [
           toolNotes(tools),
+          notes.interrupted,
           result.error !== undefined ? `Agent ${agent.name} failed: ${result.error}` : result.output,
+          notes.followUp,
         ]
           .filter(Boolean)
           .join('\n\n')
@@ -521,6 +573,8 @@ export function registerAgentTool(pi: ExtensionAPI, getChildEnv: () => string[])
               status: null,
               output: '',
               error: unknownAgent(item.agent),
+              interrupted: null,
+              autoClose: false,
             }
           }
           joins.push(joinTools(agent.tools, profile.toolNames))
@@ -550,6 +604,8 @@ export function registerAgentTool(pi: ExtensionAPI, getChildEnv: () => string[])
             status: null,
             output: '',
             error: unknownAgent(step.agent),
+            interrupted: null,
+            autoClose: false,
           })
           break
         }
