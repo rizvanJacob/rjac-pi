@@ -89,7 +89,7 @@ No changes to `schema.ts`.
   - `markKept` on the failure paths;
   - the report line and the follow-up line;
   - the description.
-- [ ] 5. `control.ts`: `send` records turns; update the description.
+- [x] 5. `control.ts`: `send` records turns; update the description.
 - [ ] 6. `sweep.ts` + registration in `index.ts`.
 - [ ] 7. `README.md`:
   - the safe-kill sweep and when it runs;
