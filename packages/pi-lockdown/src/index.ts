@@ -20,6 +20,7 @@ import {
 } from './schema.js'
 import { applyListEdits, configureNewModeSession } from './session-editor.js'
 import { constructSettingsList, isInside, isPiReadablePath, loadSettings } from './utils.js'
+import { registerVocabularyPolicy } from './vocabulary-policy.js'
 
 type BlockResult = { block: true; reason: string }
 
@@ -41,6 +42,7 @@ async function promptForPath(
   inputPath: string,
   decision: PathEvaluation,
   action: PathAction,
+  onSettingsChanged: () => void,
 ): Promise<BlockResult | undefined> {
   const detail = decision.rule ? `\n\nMatched rule: "${decision.rule}".` : ''
   if (!ctx.hasUI) {
@@ -59,6 +61,7 @@ async function promptForPath(
     const entry = isInside(ctx.cwd, decision.requested) ? (relative === '' ? '.' : relative) : decision.requested
     // Same in-memory arrays the /lockdown:session-permissions command edits.
     settings[key] = applyListEdits(settings[key], { added: [entry], removed: [] })
+    onSettingsChanged()
     ctx.ui.notify(`[LOCKDOWN] Added "${entry}" to ${key}.`, 'info')
     return undefined
   }
@@ -85,6 +88,7 @@ function sessionTools(settings: LockdownSettings): string[] {
  * Lockdown: A Pi extension to add security constraints to agents' tool usage.
  */
 export default function (pi: ExtensionAPI) {
+  const vocabularyPolicy = registerVocabularyPolicy(pi)
   pi.registerFlag(SUBAGENT_FLAG, {
     description: 'Run with the lockdownSubagent permission profile (for subagent processes).',
     type: 'boolean',
@@ -105,7 +109,9 @@ export default function (pi: ExtensionAPI) {
 
     // Set tools
     pi.setActiveTools(sessionTools(lockdownSettings))
+    vocabularyPolicy.start(ctx.cwd, lockdownSettings)
   })
+  pi.on('session_shutdown', () => vocabularyPolicy.shutdown())
 
   pi.on('tool_call', async (event, ctx) => {
     // Block bash
@@ -169,7 +175,15 @@ export default function (pi: ExtensionAPI) {
         case 'block':
           return { block: true, reason: denyReason(event.toolName, inputPath, decision) }
         case 'prompt':
-          return promptForPath(ctx, lockdownSettings, event.toolName, inputPath, decision, action)
+          return promptForPath(
+            ctx,
+            lockdownSettings,
+            event.toolName,
+            inputPath,
+            decision,
+            action,
+            vocabularyPolicy.changed,
+          )
       }
     }
 
@@ -229,6 +243,7 @@ export default function (pi: ExtensionAPI) {
         return
       }
       lockdownSettings = loadedSettings
+      vocabularyPolicy.update(lockdownSettings)
       ctx.ui.notify('Permissions have been reset.', 'info')
     },
   })
@@ -246,6 +261,7 @@ export default function (pi: ExtensionAPI) {
         )
         // Adds and deletes take effect now, not only at the next session start.
         pi.setActiveTools(sessionTools(settings))
+        vocabularyPolicy.changed()
         return
       }
       const items = constructSettingsList(settings)
@@ -279,6 +295,7 @@ export default function (pi: ExtensionAPI) {
             } else {
               settings.customTools[locationOrCustomTool as string] = LockdownLevelSchema.parse(newValue)
             }
+            vocabularyPolicy.changed()
           },
           () => done(undefined), // On close
           { enableSearch: true }, // Optional: enable fuzzy search by label

@@ -205,3 +205,9 @@ Resolution order for a **subagent** process: (1) project `lockdownSubagent`, (2)
 In interactive sessions a new-mode file prompt offers **Allow once**, **Allow for this session** and **Block**; legacy and custom-tool prompts offer **Yes** / **No**. **Allow for this session** adds the requested path to `allowRead` for reads (`read`, `grep`, `find`, `ls`) or `allowWrite` for edits and writes, in the same in-memory lists `/lockdown:session-permissions` edits. A grant covers the requested path only and not its resolved target, so a prompt raised by a symlinked target can repeat.
 
 In headless sessions (no UI, e.g. subagents in `--mode json`) the confirmation cannot be shown, so every prompt is treated as block (fail-closed). Session grants live in the running process, so subagents never inherit them.
+
+### Pi Speech vocabulary integration
+
+Trusted Pi Speech instances can query the live vocabulary read scope via the versioned `rjac:lockdown:vocabulary:request:v1` / `reply:v1` event pair (not an agent tool). The request has an ID, working directory, optional generation and at most 256 paths; replies carry permitted concrete directory scopes, the generation, and per-path allowed/canonical-target decisions. Changes emit `rjac:lockdown:vocabulary:changed:v1`. The interface never grants permission, shows prompts, or reads source contents.
+
+Explicit directory entries in `allowRead` can extend Git vocabulary collection to another repository. Exact file grants, globs and `*`/`:external` do not expand discovery to a repository parent or the entire filesystem. Non-allowed paths (including soft read denials) are excluded from automatic vocabulary. Ordinary interactive tool approvals remain unchanged.

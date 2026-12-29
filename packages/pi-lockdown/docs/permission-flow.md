@@ -106,3 +106,7 @@ flowchart LR
 - `write` calls with empty content are blocked as a soft-delete guard.
 - Custom tools never use the path policy; they use their `customTools` level, edited from the same `/lockdown:session-permissions` menu.
 - Legacy configs (the `external` / `internal` matrix) run the old engine and its `warn` prompts. See the package README.
+
+### Trusted vocabulary consumers
+
+The versioned vocabulary event interface evaluates existing live read permissions without invoking a tool or entering the prompt branch. It supplies allowed explicit directory roots and batch path decisions, including canonical targets; no model can invoke the interface as a tool. Policy changes invalidate the consumer cache. The consumer must filter Git candidates before opening source files, and exclude every non-allow result (including a soft read denial).
