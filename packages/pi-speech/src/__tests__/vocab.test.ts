@@ -1,0 +1,191 @@
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { matchNames, recognizerHints } from '../matching.js'
+import type { PolicyClient, PolicySnapshot } from '../speech-policy.js'
+import { type GitRun, runGit, scanVocabulary, VocabularyCache } from '../vocab.js'
+
+let base: string
+let cwd: string
+let other: string
+
+function repo(dir: string) {
+  mkdirSync(dir, { recursive: true })
+  execFileSync('/usr/bin/git', ['init', '-q'], { cwd: dir })
+}
+function file(dir: string, name: string, text: string) {
+  mkdirSync(path.dirname(path.join(dir, name)), { recursive: true })
+  writeFileSync(path.join(dir, name), text)
+}
+function stage(dir: string, ...files: string[]) {
+  execFileSync('/usr/bin/git', ['add', '--', ...files], { cwd: dir })
+}
+
+beforeEach(() => {
+  base = realpathSync(mkdtempSync(path.join(tmpdir(), 'speech-vocab-')))
+  cwd = path.join(base, 'main')
+  other = path.join(base, 'shared')
+  repo(cwd)
+  repo(other)
+  file(cwd, '.gitignore', 'ignored.ts\n')
+  file(cwd, 'src/auth.ts', 'export function getUserById() {}')
+  file(cwd, 'blocked.ts', 'export const deniedSecretName = 1')
+  file(cwd, 'ignored.ts', 'export const ignoredUntrackedName = 2')
+  file(cwd, 'src/odd[one].ts', 'const literalBracketName = 4')
+  file(other, 'shared.ts', 'export class SharedService {}')
+  file(other, 'sub/other.ts', 'export function nestedFunction() {}')
+  symlinkSync(path.join(other, 'shared.ts'), path.join(cwd, 'alias.ts'))
+  stage(cwd, '.gitignore', 'src/auth.ts', 'blocked.ts', 'src/odd[one].ts', 'alias.ts')
+  stage(other, 'shared.ts', 'sub/other.ts')
+})
+afterEach(() => rmSync(base, { recursive: true, force: true }))
+
+function policy(initial = [cwd, other]) {
+  let generation = 'one'
+  let scopes = initial
+  let denied = [path.join(cwd, 'blocked.ts')]
+  const listeners = new Set<() => void>()
+  function snapshot(): PolicySnapshot {
+    return { generation, scopes, decisions: [] }
+  }
+  const client: PolicyClient = {
+    snapshot,
+    check(expected, paths) {
+      if (expected !== generation) return
+      return {
+        ...snapshot(),
+        decisions: paths.map((p) => ({
+          path: p,
+          allowed: scopes.some((s) => p === s || p.startsWith(s + path.sep)) && !denied.includes(p),
+          target: realpathSync(p),
+        })),
+      }
+    },
+    subscribe(cb) {
+      listeners.add(cb)
+      return () => {
+        listeners.delete(cb)
+      }
+    },
+  }
+  return {
+    client,
+    change(next: string[], extraDenied: string[] = []) {
+      scopes = next
+      denied = [...denied, ...extraDenied]
+      generation += 'x'
+      listeners.forEach((fn) => fn())
+    },
+  }
+}
+
+describe('Git-backed policy-filtered vocabulary', () => {
+  it('only scans authorized literal file operands, excludes denied and ignored and merges repositories', async () => {
+    file(cwd, 'binary.ts', 'a\0b')
+    const p = policy()
+    const seen: { dir: string; args: string[] }[] = []
+    const git: GitRun = (dir, args, signal) => {
+      seen.push({ dir, args })
+      return runGit(dir, args, signal)
+    }
+    const v = await scanVocabulary(cwd, p.client, p.client.snapshot()!, new AbortController().signal, git)
+    expect(v.files.map((f) => f.path)).toEqual(
+      expect.arrayContaining(['src/auth.ts', 'src/odd[one].ts', '../shared/shared.ts']),
+    )
+    expect(v.files.map((f) => f.path)).not.toContain('blocked.ts')
+    expect(v.files.map((f) => f.path)).not.toContain('ignored.ts')
+    expect(v.files.map((f) => f.path)).not.toContain('alias.ts')
+    expect(v.files.map((f) => f.path)).not.toContain('binary.ts')
+    expect(v.symbols.map((s) => s.name)).toEqual(
+      expect.arrayContaining(['getUserById', 'SharedService', 'literalBracketName']),
+    )
+    expect(v.symbols.map((s) => s.name)).not.toContain('deniedSecretName')
+    expect(v.symbols.map((s) => s.name)).not.toContain('ignoredUntrackedName')
+    expect(v.symbols.find((s) => s.name === 'getUserById')?.source).toBe(path.join(cwd, 'src/auth.ts'))
+    const greps = seen.filter((call) => call.args.includes('grep'))
+    expect(greps.length).toBeGreaterThan(0)
+    for (const { args } of greps) {
+      expect(args[0]).toBe('--literal-pathspecs')
+      const operands = args.slice(args.indexOf('--') + 1)
+      expect(operands.length).toBeGreaterThan(0)
+      expect(operands).not.toContain('blocked.ts')
+      expect(operands).not.toContain('alias.ts')
+      expect(operands).not.toContain('.')
+    }
+    expect(matchNames('please fix get user by id in auth dot ts', v)).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: 'getUserById' })]),
+    )
+    expect(recognizerHints(v)).not.toContain('deniedSecretName')
+  })
+
+  it('keeps subdirectory scope and skips ordinary non-Git directories', async () => {
+    const nonrepo = path.join(base, 'ordinary')
+    mkdirSync(nonrepo)
+    file(nonrepo, 'other.ts', 'const shouldNotScan=1')
+    const p = policy([path.join(other, 'sub'), nonrepo])
+    const v = await scanVocabulary(cwd, p.client, p.client.snapshot()!, new AbortController().signal)
+    expect(v.symbols.map((s) => s.name)).toEqual(['nestedFunction'])
+    expect(v.files.map((f) => f.path)).toEqual(['../shared/sub/other.ts'])
+  })
+
+  it('never invokes grep on empty eligible operands or when policy responder changes', async () => {
+    const p = policy([cwd])
+    const candidates = ['src/auth.ts', 'src/odd[one].ts', '.gitignore', 'alias.ts'].map((f) => path.join(cwd, f))
+    p.change([cwd], candidates)
+    const git = vi.fn<GitRun>(runGit)
+    const v = await scanVocabulary(cwd, p.client, p.client.snapshot()!, new AbortController().signal, git)
+    expect(v.files).toEqual([])
+    expect(git.mock.calls.some(([, args]) => args.includes('grep'))).toBe(false)
+  })
+
+  it('warm/cache hit, lazy refresh after 60 seconds, and policy-change invalidation', async () => {
+    const p = policy()
+    let now = 0
+    const git = vi.fn<GitRun>(runGit)
+    const cache = new VocabularyCache(cwd, p.client, git, () => now)
+    const first = await cache.warm()
+    expect(first.symbols.some((s) => s.name === 'SharedService')).toBe(true)
+    const calls = git.mock.calls.length
+    now = 59_999
+    expect(await cache.get()).toEqual(first)
+    expect(git.mock.calls.length).toBe(calls)
+    now = 60_001
+    expect(await cache.get(5000)).toEqual(first)
+    expect(git.mock.calls.length).toBeGreaterThan(calls)
+    p.change([cwd])
+    const next = await cache.get(5000)
+    expect(next.symbols.some((s) => s.name === 'SharedService')).toBe(false)
+    expect(first.symbols.some((s) => s.name === 'SharedService')).toBe(true)
+    cache.dispose()
+  })
+
+  it('single-flight and invalidation during a scan discard its pending snapshot', async () => {
+    const p = policy()
+    let started!: () => void
+    const firstStarted = new Promise<void>((r) => {
+      started = r
+    })
+    let release!: () => void
+    const waiting = new Promise<void>((r) => {
+      release = r
+    })
+    const git = vi.fn<GitRun>(async (dir, args, signal) => {
+      started()
+      await waiting
+      return runGit(dir, args, signal)
+    })
+    const cache = new VocabularyCache(cwd, p.client, git)
+    const first = cache.warm()
+    const joined = cache.warm()
+    expect(joined).toBe(first)
+    await firstStarted
+    p.change([cwd])
+    release()
+    expect((await first).files).toEqual([])
+    cache.dispose()
+  })
+})

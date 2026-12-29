@@ -1,8 +1,6 @@
 // On-device speech recognition for pi-speech with Apple's SpeechAnalyzer (macOS 26+).
 // No account, no network after the one-time model download, contextual strings for code names.
 //
-//   apple-stt file <audio-file> [--words a,b,c] [--locale en-US]
-//       → {"text": "…", "locale": "en_US"}
 //   apple-stt stream [--rate 16000] [--words …] [--locale …]   (s16le mono PCM on stdin)
 //       → JSON lines: {"volatile": "…"} while speaking (only the words not yet settled, so lines
 //         stay short over a long recording), {"final": "…"} per settled segment (at pauses),
@@ -26,7 +24,6 @@ func fail(_ message: String) -> Never {
 
 struct Options {
 	var mode = ""
-	var path = ""
 	var words: [String] = []
 	var locale: String?
 	var rate = 16000.0
@@ -35,7 +32,7 @@ struct Options {
 func parse() -> Options {
 	var o = Options()
 	var args = Array(CommandLine.arguments.dropFirst())
-	guard !args.isEmpty else { fail("usage: apple-stt file|stream|check …") }
+	guard !args.isEmpty else { fail("usage: apple-stt stream|check …") }
 	o.mode = args.removeFirst()
 	while !args.isEmpty {
 		let a = args.removeFirst()
@@ -43,7 +40,7 @@ func parse() -> Options {
 		case "--words": o.words = (args.isEmpty ? "" : args.removeFirst()).split(separator: "\n").map(String.init).filter { !$0.isEmpty }
 		case "--locale": o.locale = args.isEmpty ? nil : args.removeFirst()
 		case "--rate": o.rate = Double(args.isEmpty ? "16000" : args.removeFirst()) ?? 16000
-		default: o.path = a
+		default: fail("unknown argument")
 		}
 	}
 	return o
@@ -71,18 +68,6 @@ func prepare(_ o: Options) async throws -> (SpeechAnalyzer, SpeechTranscriber, L
 		try await analyzer.setContext(context)
 	}
 	return (analyzer, transcriber, locale)
-}
-
-func runFile(_ o: Options) async throws {
-	let (analyzer, transcriber, locale) = try await prepare(o)
-	let file = try AVAudioFile(forReading: URL(fileURLWithPath: o.path))
-	async let text: String = transcriber.results.reduce("") { $0 + String($1.text.characters) }
-	if let last = try await analyzer.analyzeSequence(from: file) {
-		try await analyzer.finalizeAndFinish(through: last)
-	} else {
-		await analyzer.cancelAndFinishNow()
-	}
-	emit(["text": try await text.trimmingCharacters(in: .whitespacesAndNewlines), "locale": locale.identifier])
 }
 
 func runStream(_ o: Options) async throws {
@@ -115,10 +100,10 @@ func runStream(_ o: Options) async throws {
 	while true {
 		let more: Bool = autoreleasepool {
 			let chunk = stdin.availableData
-			if chunk.isEmpty { return false }
+			if chunk.isEmpty && pending.count < 2 { return false }
 			pending.append(chunk)
 			let frames = pending.count / 2
-			if frames < 1600 { return true }
+			if frames < 1600 && !chunk.isEmpty { return true }
 			let bytes = frames * 2
 			guard let inBuf = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: AVAudioFrameCount(frames)) else { return true }
 			inBuf.frameLength = AVAudioFrameCount(frames)
@@ -140,7 +125,7 @@ func runStream(_ o: Options) async throws {
 				return inBuf
 			}
 			if err == nil && outBuf.frameLength > 0 { continuation.yield(AnalyzerInput(buffer: outBuf)) }
-			return true
+			return !chunk.isEmpty
 		}
 		if !more { break }
 	}
@@ -156,7 +141,6 @@ struct AppleSTT {
 		let o = parse()
 		do {
 			switch o.mode {
-			case "file": try await runFile(o)
 			case "stream": try await runStream(o)
 			case "check":
 				let (_, _, locale) = try await prepare(o)

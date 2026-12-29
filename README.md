@@ -15,6 +15,7 @@ Refer to [this folder](./setup/) for setup instructions.
 | [`@dotc/pi-chakra-v2-docs`](packages/pi-chakra-v2-docs)             | Offline Chakra UI v2 documentation.                                                                                                 |
 | [`@rjac/pi-lockdown`](packages/pi-lockdown)                         | An opinionated extension that adds security constraints to agent tool usage.                                                        |
 | [`@rjac/pi-herdr-tools`](packages/pi-herdr-tools)                   | Herdr tools: observe and control herdr-core terminals and agents, and dispatch visible sub-agents.                                  |
+| [`@rjac/pi-speech`](packages/pi-speech)                             | Native macOS dictation with Lockdown-scoped vocabulary and optional strict transcript cleanup.                                      |
 
 ## Release Steps
 

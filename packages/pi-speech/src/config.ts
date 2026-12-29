@@ -1,113 +1,64 @@
-// pi-speech settings and state: ~/.pi/agent/pi-speech/ (config.json, voice-dictionary.json, bin/).
-// Voice settings used to live under "voice" in pi-mobile's config; they are copied over once.
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 
-import { execFileSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { getAgentDir } from '@earendil-works/pi-coding-agent'
 
-export interface VoiceConfig {
-	/** Speech recognition on this computer: Apple on-device (macOS 26+), OpenAI (OPENAI_API_KEY), or the first that works. */
-	stt?: "auto" | "apple" | "openai";
-	/** `provider/id` of the model that distils dictation and writes spoken briefs (default: a fast model you have). */
-	model?: string;
-	/** Recognition language, e.g. "en-US", "fi-FI" (default: the system language). */
-	locale?: string;
-	/** Voice mode: realtime speech model via your ChatGPT/Codex sign-in or OPENAI_API_KEY, or the cascaded pipeline. */
-	realtime?: "auto" | "off";
-	/** Realtime model and voice. */
-	realtimeModel?: string;
-	realtimeVoice?: string;
-	/** Realtime end-of-turn detection: "semantic" (default, waits for the end of a thought) or "server" (fixed silence). */
-	turnDetection?: "semantic" | "server";
-	/** Basic voice mode's speech from the computer: any OpenAI-compatible /v1 base URL (e.g. Voicebox or Kokoro on this machine). */
-	ttsUrl?: string;
-	ttsKey?: string;
-	ttsModel?: string;
-	ttsVoice?: string;
-	/** "off" keeps OPENAI_API_KEY from being used for speech; the phone then speaks with its own voice. */
-	tts?: "auto" | "off";
-	/** Terminal voice input: put the distilled text in the editor ("review", default) or send it ("send"). */
-	afterDictation?: "review" | "send";
-	/** Draft view: no glow-and-fade; what dictation changed gets a margin mark until the next key press. */
-	reducedMotion?: boolean;
-	/** Terminal voice mode (`/voice`): "quiet" (sounds only), "eyes-free" (longer spoken briefs) or "normal" (default). */
-	voiceSwitch?: "normal" | "quiet" | "eyes-free";
+export interface SpeechConfig {
+  locale?: string
+  model?: string
+  ffmpeg?: string
+  microphone?: string
 }
 
-function agentDir(): string {
-	return process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
-}
-
-/** "en-FI", "fi_FI.UTF-8" → "en", "fi": the language part, as speech transcription wants it. */
-export function languageOf(locale: string | undefined): string | undefined {
-	const l = String(locale ?? "")
-		.trim()
-		.split(/[-_.@]/)[0]!
-		.toLowerCase();
-	return /^[a-z]{2,3}$/.test(l) ? l : undefined;
-}
-
-function appleLocale(): string | undefined {
-	try {
-		return execFileSync("defaults", ["read", "-g", "AppleLocale"], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim();
-	} catch {
-		return undefined;
-	}
-}
-
-/**
- * The language the developer speaks, when the config doesn't say: on macOS the system locale (the one
- * the on-device recogniser uses), elsewhere LC_ALL / LC_MESSAGES / LANG, then the runtime's locale.
- */
-export function systemLanguage(env = process.env, platform = process.platform, readAppleLocale = appleLocale): string | undefined {
-	if (platform === "darwin") {
-		const l = languageOf(readAppleLocale());
-		if (l) return l;
-	}
-	for (const v of [env.LC_ALL, env.LC_MESSAGES, env.LANG]) if (v && !/^(?:C|POSIX)(?:[.@]|$)/.test(v) && languageOf(v)) return languageOf(v);
-	try {
-		return languageOf(Intl.DateTimeFormat().resolvedOptions().locale);
-	} catch {
-		return undefined;
-	}
+export interface LoadedConfig {
+  config: SpeechConfig
+  warnings: string[]
 }
 
 export function speechDir(): string {
-	const dir = join(agentDir(), "pi-speech");
-	if (!existsSync(dir)) {
-		mkdirSync(dir, { recursive: true, mode: 0o700 });
-		migrateFromPiMobile(dir);
-	}
-	return dir;
+  return path.join(getAgentDir(), 'pi-speech')
 }
 
-/** One-time copy of the voice settings and learned dictionary from pi-mobile, where they lived before the split. */
-export function migrateFromPiMobile(dir: string, from = join(agentDir(), "pi-mobile")): void {
-	try {
-		const voice = JSON.parse(readFileSync(join(from, "config.json"), "utf8")).voice;
-		if (voice && typeof voice === "object" && !existsSync(join(dir, "config.json"))) writePrivate(join(dir, "config.json"), `${JSON.stringify(voice, null, 2)}\n`);
-	} catch {}
-	try {
-		if (!existsSync(join(dir, "voice-dictionary.json"))) copyFileSync(join(from, "voice-dictionary.json"), join(dir, "voice-dictionary.json"));
-	} catch {}
+export function modelKey(value: unknown): { provider: string; id: string } | undefined {
+  if (typeof value !== 'string' || value.length > 256 || /\s/.test(value)) return
+  const slash = value.indexOf('/')
+  if (slash <= 0 || slash === value.length - 1) return
+  return { provider: value.slice(0, slash), id: value.slice(slash + 1) }
 }
 
-export function writePrivate(path: string, text: string): void {
-	const tmp = `${path}.${process.pid}.tmp`;
-	writeFileSync(tmp, text, { mode: 0o600 });
-	chmodSync(tmp, 0o600);
-	renameSync(tmp, path);
+export function parseConfig(value: unknown): LoadedConfig {
+  const config: SpeechConfig = {}
+  const warnings: string[] = []
+  if (typeof value !== 'object' || value === null || Array.isArray(value))
+    return { config, warnings: ['Invalid pi-speech config; using raw dictation and default settings.'] }
+  const raw = value as Record<string, unknown>
+  if (raw.model !== undefined && raw.model !== null) {
+    if (modelKey(raw.model) && typeof raw.model === 'string') config.model = raw.model
+    else warnings.push('Invalid cleanup model; cleanup disabled.')
+  }
+  if (raw.locale !== undefined) {
+    if (typeof raw.locale === 'string' && /^[A-Za-z0-9-]{2,64}$/.test(raw.locale)) config.locale = raw.locale
+    else warnings.push('Invalid recognition locale; using system locale.')
+  }
+  if (raw.ffmpeg !== undefined) {
+    if (typeof raw.ffmpeg === 'string' && path.isAbsolute(raw.ffmpeg) && !raw.ffmpeg.includes('\0'))
+      config.ffmpeg = raw.ffmpeg
+    else warnings.push('Invalid ffmpeg path; using the standard macOS locations.')
+  }
+  if (raw.microphone !== undefined) {
+    if (typeof raw.microphone === 'string' && /^(?:default|[0-9]{1,3})$/.test(raw.microphone))
+      config.microphone = raw.microphone
+    else warnings.push('Invalid microphone selector; using default input.')
+  }
+  return { config, warnings }
 }
 
-export function loadVoiceConfig(dir = speechDir()): VoiceConfig {
-	try {
-		return JSON.parse(readFileSync(join(dir, "config.json"), "utf8")) as VoiceConfig;
-	} catch {
-		return {};
-	}
-}
-
-export function saveVoiceConfig(config: VoiceConfig, dir = speechDir()): void {
-	writePrivate(join(dir, "config.json"), `${JSON.stringify(config, null, 2)}\n`);
+/** Read only the user agent directory. No project overrides or migration. */
+export function loadConfig(dir = speechDir()): LoadedConfig {
+  try {
+    return parseConfig(JSON.parse(readFileSync(path.join(dir, 'config.json'), 'utf8')))
+  } catch (error) {
+    if ((error as { code?: unknown }).code === 'ENOENT') return { config: {}, warnings: [] }
+    return { config: {}, warnings: ['Unable to load pi-speech config; cleanup disabled.'] }
+  }
 }

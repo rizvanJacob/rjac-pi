@@ -1,58 +1,59 @@
-# pi-speech
+# @rjac/pi-speech
 
-Voice for [pi](https://pi.dev): dictation in the terminal that turns what you say into the prompt you meant, voice mode in the terminal, and the computer side of hands-free voice mode used by [pi-mobile](https://github.com/jkeskikangas/pi-mobile).
+Native, on-device dictation for Pi on macOS 26+, with policy-filtered repository vocabulary and optional strict LLM transcript cleanup. Based on [pi-speech by Jarno Keskikangas](https://github.com/jkeskikangas/pi-mobile/tree/938d53dd386b611e6a5920ac65c8ef30d8a9c447/packages/pi-speech), MIT licensed.
 
-```bash
-pi install npm:pi-speech
+## Requirements and setup
+
+- macOS 26 or newer, Apple SpeechAnalyzer/SpeechTranscriber support for your locale, and Pi 1.0.4 (supported peer range ^1.0.4).
+- Xcode command-line tools (`xcode-select --install`) and ffmpeg (`brew install ffmpeg`).
+- For vocabulary, Git at `/usr/bin/git` and a compatible version of `@rjac/pi-lockdown`. Without Lockdown or Git, dictation works without that vocabulary.
+- First use compiles the Swift helper under the Pi agent directory and may download Apple's local speech assets. Grant microphone access to your terminal if prompted.
+
+From the feature branch, build both packages and load them explicitly (do not load two copies of Lockdown):
+
+```sh
+pnpm install --frozen-lockfile
+pnpm --filter @rjac/pi-lockdown build
+pnpm --filter @rjac/pi-speech build
+pi -e ./packages/pi-lockdown/dist/index.js -e ./packages/pi-speech/dist/index.js
 ```
+
+No npm release is needed for the above.
 
 ## Dictation
 
-Press **alt+m** (or `/dictate`), talk, then press **Enter**. Esc cancels.
+- `Alt+M` or `/dictate`: start recording in an idle interactive session.
+- Enter or Alt+M in the focused recording modal: finish. Review the inserted text before pressing Enter again to submit normally.
+- Escape: cancel and restore the earlier editor content.
+- `/dictate raw`: replace the editor with the pre-recording text plus the most recent raw utterance.
+- `/dictate undo`: restore the pre-recording editor text.
+- `/dictate status`: show locale, cleanup availability and vocabulary mode.
 
-What lands in the editor is the message you meant, not a transcript: corrections applied ("null, no wait, undefined" → `undefined`), fillers gone, several asks turned into a list, and spoken names matched to real ones in your repo ("get user by ID in off dot ts" → `getUserById` in `src/auth.ts`). Anything ambiguous is noted as *unclear* instead of guessed. You review it and send.
+No dictation in headless, RPC or Lockdown subagent sessions. Normal Pi keyboard controls and Lockdown dialogs are unchanged. No voice approval, automatic submission, conversational voice mode, TTS, remote session control or agent tools.
 
-- **Edit by voice.** With text in the editor, "make that a list" or "drop the second point" edits it. Names you correct before sending are remembered.
-- `/dictate raw` (verbatim), `/dictate undo`, `/dictate send` or `/dictate review` (what happens after dictation), `/dictate status`.
+## Trusted configuration
 
-### Talk it through, get a draft
+Create `~/.pi/agent/pi-speech/config.json` (relative to Pi's actual agent directory):
 
-Keep talking. After about 30 seconds (sooner when you're describing something rather than asking for one thing), the dictation becomes a **draft**: a structured document that forms on a full screen while you talk.
+```json
+{
+  "locale": "en-US",
+  "model": null,
+  "ffmpeg": "/opt/homebrew/bin/ffmpeg",
+  "microphone": "default"
+}
+```
 
-- It's updated at each pause: points are added, changed or moved, and what changed glows for a moment. When you correct yourself, the later version wins and the draft says so. Asides go under *Also mentioned*, ambiguities under *Open questions*. Nothing is added that you didn't say.
-- The shape follows what you say (a request, a spec, design notes, a task list, a bug report); say "make this a spec" to choose.
-- Pauses don't end it. **Enter** or **alt+m** finishes (the limit is 10 minutes; the status line warns a minute before). The draft is then checked once against everything you said, and corrections glow too.
-- Then refine it: **alt+m** to change it by voice ("drop the third point"), or type (↑↓ to move, only the line you're on shows its Markdown). **Enter** sends it to pi; **Esc** puts it in the editor.
-- What you say is saved as you speak to `~/.pi/agent/pi-speech/drafts/`, deleted once the draft is sent or after 7 days. `/dictate raw` shows it.
+All fields are optional. Omit locale to use the system locale, ffmpeg to try standard macOS locations, and microphone to use the default AVFoundation input; a numeric string selects a specific audio input. Omit or set model to null for entirely local raw dictation. To enable cleanup, set model to the exact registered provider/model ID, e.g. `platform-ai/bedrock.gpt-6-luna` (illustrative, not a default). It must be available and within the session's model scope. No project-local override, model discovery/fallback or use of the active model. Pi virtual routing models are not eligible.
 
-## Voice mode
+With cleanup enabled, a single bounded text-only request sends raw dictation, existing editor text (if present) and up to 30 relevant authorized file/symbol matches. It does not send session history, whole source files or tools. Failure or unavailable model inserts raw text instead; cancellation restores the old editor. Selected provider infrastructure must be trusted separately.
 
-`/voice` (or **alt+v**; alt+shift+v on Windows and WSL) starts a spoken conversation with pi through headphones; again to stop. The status line shows what it's doing.
+## Vocabulary and Lockdown
 
-- **One sentence, everything else is text.** The voice says how a request went and when you're needed (pi's questions, a failed deploy or push). That sentence starts pi's answer in the transcript as a *said* line; the details are on screen and never read aloud.
-- **It waits while you type** (1.5 s without a key). A question or failure plays a sound at once and is spoken at the next pause.
-- **Quiet and Eyes-free:** "go quiet" (sounds only), "I can't look" (longer briefs), "normal"; or `/voice quiet|eyes-free|normal`. Remembered.
-- **Speak and type one request.** "Rename it to the following" puts your words in the editor, marked; type the rest and press Enter (or say "send"). Esc keeps it as plain text. Nothing parked is ever sent by itself.
-- **The voice never knows; pi knows.** Questions that need a file, a tool or current information ("what's the weather in Ireland?") go to pi; lookups get a "Checking.".
-- **Interrupting the voice never stops pi.** Talk over it and it stops; "stop pi" or "cancel that" stops pi.
-- **Thinking out loud becomes a draft.** Describe a feature, list requirements or reason through a design and the voice opens the same full-screen draft as long dictation (so does talking for more than about 20 seconds); it stays silent while you talk. "No, just answer that" undoes it. "That's it" (or Enter, or "yes" to "is that everything?" after a long pause) finishes it: one spoken sentence sums it up, then the voice asks the open questions one at a time and your answers edit the draft. "Send it" or Enter sends it; Esc puts it in the editor.
+After interactive session initialization, vocabulary warms asynchronously from live Lockdown policy. Git discovers tracked and non-ignored untracked files under the current directory and explicitly permitted directory scopes. For example, adding `../shared-library` to Lockdown's `fileAccess.allowRead` lets the scanner include that Git directory. A file allowance, wildcard, broad external grant or write-only rule does not discover another repository. Subdirectory scopes stay scoped; non-Git directories are skipped.
 
-It uses OpenAI's realtime model (`gpt-realtime-2`) over WebRTC with your ChatGPT sign-in in pi (`/login openai-codex`) or `OPENAI_API_KEY`, `ffmpeg` for the microphone and speaker, and no native modules (WebRTC and Opus in JavaScript and wasm). Headphones assumed: there is no echo cancellation. `PI_SPEECH_PLAYER=file:<wav>` records instead of playing (tests); `PI_SPEECH_VOICE_LOG=<file>` logs the conversation's events.
+Every candidate must receive an explicit allow from the effective Lockdown read evaluator before its name is retained or contents searched. A denial, prompt, symlink, special file, binary or excluded dependency/build path is skipped. Git uses exact literal file operands for the text/declaration searches, without unrestricted grep. Branch hints stay local to recognition. No background permission prompts or new agent-callable tools.
 
-## Recognition
+The in-memory cache expires 60 seconds after scanning; the next dictation joins or triggers a refresh. A recording waits at most 500 ms for vocabulary, then uses an empty snapshot if needed. Scope changes invalidate future recordings; the current recording retains its initial snapshot. No periodic scan, transcript files, audio dumps or learned dictionary.
 
-- **macOS 26:** Apple's on-device SpeechAnalyzer. Free, private, live text while you talk. A small Swift helper compiles on first use (needs the Xcode command-line tools).
-- **Anywhere else:** set `OPENAI_API_KEY` for `gpt-4o-transcribe`.
-- The microphone is captured with `ffmpeg`. `PI_SPEECH_MIC` picks a device (`PI_SPEECH_FFMPEG` points at ffmpeg if it isn't on `PATH`).
-
-The cleanup uses a fast model you already have in pi.
-
-## Settings
-
-`~/.pi/agent/pi-speech/config.json`: `stt` (`auto`/`apple`/`openai`), `locale` (e.g. `"fi-FI"`), `model` (`provider/id` for cleanup and spoken briefs), `afterDictation` (`review`/`send`), `reducedMotion` (`true`: changes in a draft get a margin mark instead of a fading glow), `voiceSwitch` (`normal`/`quiet`/`eyes-free`), `turnDetection` (`server`, the terminal's default, or `semantic`), `realtimeModel`, `realtimeVoice`, plus the voice-mode settings documented in pi-mobile. Settings from pi-mobile's older `"voice"` section are copied over on first run.
-
-## With pi-mobile
-
-pi-mobile depends on pi-speech and includes it, so you don't need both. If both are installed, dictation and voice mode are registered once.
-
-Design and verification: [docs/voice.md](https://github.com/jkeskikangas/pi-mobile/blob/main/docs/voice.md).
+Lockdown is a trusted extension policy, not an OS sandbox. Apple model assets and the cached native helper are retained; audio stays in local processes. If cleanup is enabled, only its selected model receives the text payload. Ordinary Pi retention of explicitly submitted messages is unchanged.

@@ -1,0 +1,120 @@
+import type { ExtensionContext } from '@earendil-works/pi-coding-agent'
+import { describe, expect, it, vi } from 'vitest'
+
+import { parseConfig } from '../config.js'
+import { cleanTranscript, cleanupPayload } from '../distill.js'
+import { type Complete, resolveCleanupModel, strictComplete } from '../model.js'
+import { emptyVocabulary, type Vocabulary } from '../vocab.js'
+
+function context(
+  available = [{ provider: 'configured', id: 'org/small', api: 'openai-completions' }],
+  scopedModels: unknown[] = [],
+) {
+  const streamSimple = vi.fn(() => ({
+    result: async () => ({
+      stopReason: 'stop',
+      content: [{ type: 'text', text: '{"text":"Refactor authentication."}' }],
+    }),
+  }))
+  const ctx = {
+    model: { provider: 'session', id: 'default' },
+    modelRegistry: { getAvailable: () => available, streamSimple },
+    scopedModels,
+  } as unknown as ExtensionContext
+  return { ctx, streamSimple }
+}
+const signal = () => new AbortController().signal
+describe('strict model and minimal cleanup', () => {
+  it('requires the exact configured model, supports slash IDs and refuses virtual or out-of-scope models', () => {
+    const { ctx } = context()
+    expect(resolveCleanupModel(ctx, 'configured/org/small')).toMatchObject({ id: 'org/small' })
+    expect(resolveCleanupModel(ctx, 'configured/small')).toBeUndefined()
+    expect(resolveCleanupModel(ctx, undefined)).toBeUndefined()
+    expect(
+      resolveCleanupModel(
+        context(undefined, [{ model: { provider: 'other', id: 'org/small' } }]).ctx,
+        'configured/org/small',
+      ),
+    ).toBeUndefined()
+    expect(
+      resolveCleanupModel(
+        context([{ provider: 'configured', id: 'org/small', api: 'pi-virtual' }]).ctx,
+        'configured/org/small',
+      ),
+    ).toBeUndefined()
+  })
+  it('calls exactly one configured text-only request, with no tools or history', async () => {
+    const { ctx, streamSimple } = context()
+    const result = await cleanTranscript(
+      'um refactor authentication',
+      '',
+      emptyVocabulary(),
+      strictComplete(ctx, 'configured/org/small'),
+      signal(),
+    )
+    expect(result).toMatchObject({ text: 'Refactor authentication.', cleaned: true })
+    expect(streamSimple).toHaveBeenCalledTimes(1)
+    const call = streamSimple.mock.calls[0] as unknown as [unknown, { messages: unknown[]; tools?: unknown }]
+    expect(call[0]).toMatchObject({ provider: 'configured', id: 'org/small' })
+    expect(call[1].messages).toHaveLength(1)
+    expect(call[1].tools).toBeUndefined()
+  })
+  it('no fallback on unavailable model, malformed output, errors or timeout', async () => {
+    const { ctx, streamSimple } = context()
+    const before = 'existing text'
+    const raw = 'um raw speech'
+    for (const complete of [
+      undefined,
+      vi.fn<Complete>(async () => '{bad'),
+      vi.fn<Complete>(async () => {
+        throw Error('fail')
+      }),
+      vi.fn<Complete>(() => new Promise(() => {})),
+    ]) {
+      expect((await cleanTranscript(raw, before, emptyVocabulary(), complete, signal(), true, 5)).text).toBe(
+        'existing text um raw speech',
+      )
+      if (complete) expect(complete).toHaveBeenCalledTimes(1)
+    }
+    expect(strictComplete(ctx, 'missing/model')).toBeUndefined()
+    expect(streamSimple).not.toHaveBeenCalled()
+  })
+  it('cancellation rejects rather than inserting speech', async () => {
+    const ctrl = new AbortController()
+    const complete = vi.fn<Complete>(() => new Promise(() => {}))
+    const task = cleanTranscript('raw', '', emptyVocabulary(), complete, ctrl.signal)
+    ctrl.abort()
+    await expect(task).rejects.toThrow()
+    expect(complete).toHaveBeenCalledTimes(1)
+  })
+  it('payload contains relevant matches only; no absolute provenance, branch metadata or irrelevant names', () => {
+    const v: Vocabulary = {
+      files: [
+        { path: 'src/auth.ts', source: '/private/dir/src/auth.ts' },
+        { path: 'src/payroll.ts', source: '/private/dir/src/payroll.ts' },
+      ],
+      symbols: [
+        { name: 'getUserById', path: 'src/auth.ts', source: '/private/dir/src/auth.ts' },
+        { name: 'calculatePayroll', path: 'src/payroll.ts', source: '/private/dir/src/payroll.ts' },
+      ],
+      localHints: ['private-branch'],
+      restricted: true,
+    }
+    const sent = cleanupPayload('get user by id in auth dot ts', 'existing', v)
+    expect(sent).toContain('getUserById')
+    expect(sent).not.toContain('calculatePayroll')
+    expect(sent).not.toContain('payroll.ts')
+    expect(sent).not.toContain('/private/dir')
+    expect(sent).not.toContain('private-branch')
+    expect(JSON.parse(sent)).toMatchObject({ transcript: 'get user by id in auth dot ts', editor: 'existing' })
+  })
+  it('invalid config does not select a model or custom executable', () => {
+    expect(
+      parseConfig({ model: 'model-without-provider', ffmpeg: './project-ffmpeg', microphone: 'file:secret.wav' })
+        .config,
+    ).toEqual({})
+    expect(
+      parseConfig({ model: 'provider/org/model', locale: 'en-US', ffmpeg: '/opt/homebrew/bin/ffmpeg' }).config.model,
+    ).toBe('provider/org/model')
+  })
+})

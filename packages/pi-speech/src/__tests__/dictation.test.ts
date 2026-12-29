@@ -1,0 +1,188 @@
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
+import { describe, expect, it, vi } from 'vitest'
+
+import { Recording, type RecordingDeps, registerDictation } from '../dictation.js'
+import { Listening } from '../listening.js'
+import type { LiveTranscription } from '../stt.js'
+import { emptyVocabulary } from '../vocab.js'
+
+function fake() {
+  const live: LiveTranscription = {
+    write: vi.fn(),
+    end: vi.fn(async () => 'raw words'),
+    cancel: vi.fn(),
+    onPartial: () => {},
+    onError: () => {},
+  }
+  const mic = { stop: vi.fn() }
+  const deps: RecordingDeps = {
+    vocabulary: async () => emptyVocabulary(),
+    prepare: async () => '/bin/helper',
+    listen: () => new Listening(live),
+    mic: () => mic,
+    complete: () => undefined,
+    configured: false,
+    onUpdate: vi.fn(),
+    done: vi.fn(),
+  }
+  return { live, mic, deps }
+}
+describe('native dictation state', () => {
+  it('first finish resolves raw for the editor, stops mic and never submits', async () => {
+    const { deps, mic, live } = fake()
+    const recording = new Recording('existing', deps)
+    await recording.start()
+    expect(recording.state).toBe('listening')
+    live.onPartial('raw')
+    expect(recording.partial).toBe('raw')
+    await recording.finish()
+    expect(deps.done).toHaveBeenCalledOnce()
+    expect(deps.done).toHaveBeenCalledWith({
+      before: 'existing',
+      raw: 'raw words',
+      text: 'existing raw words',
+      cleaned: false,
+      unavailable: false,
+    })
+    expect(mic.stop).toHaveBeenCalledOnce()
+    await recording.finish()
+    expect(deps.done).toHaveBeenCalledOnce()
+  })
+  it('Escape during preparation never opens mic, cancellation settles once', async () => {
+    const { deps } = fake()
+    let release!: (bin: string) => void
+    deps.prepare = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    deps.mic = vi.fn(deps.mic)
+    const recording = new Recording('', deps)
+    const started = recording.start()
+    await Promise.resolve()
+    recording.cancel()
+    release('/bin/helper')
+    await started
+    expect(deps.mic).not.toHaveBeenCalled()
+    expect(deps.done).toHaveBeenCalledOnce()
+    expect(deps.done).toHaveBeenCalledWith(undefined, undefined)
+  })
+  it('configured model failure and registry exception fall back to raw', async () => {
+    const { deps } = fake()
+    deps.configured = true
+    deps.complete = () => {
+      throw new Error('unavailable')
+    }
+    const recording = new Recording('', deps)
+    await recording.start()
+    await recording.finish()
+    expect(deps.done).toHaveBeenCalledWith(
+      expect.objectContaining({ raw: 'raw words', text: 'raw words', unavailable: true }),
+    )
+  })
+  it('native failure cancels without using a partial transcript', async () => {
+    const { deps, live } = fake()
+    const recording = new Recording('prior', deps)
+    await recording.start()
+    live.onPartial('partial')
+    live.onError('native failure')
+    expect(deps.done).toHaveBeenCalledWith(undefined, 'native failure')
+  })
+  it('registers only dictation command/keyboard shortcut; skips headless and busy sessions', async () => {
+    const events = new Map<string, (e: unknown, c: ExtensionContext) => unknown>()
+    const registerTool = vi.fn()
+    let toggle: ((ctx: ExtensionContext) => Promise<void>) | undefined
+    const pi = {
+      on: (name: string, fn: (e: unknown, c: ExtensionContext) => unknown) => events.set(name, fn),
+      registerTool,
+      registerShortcut: (_key: string, opts: { handler: (ctx: ExtensionContext) => Promise<void> }) => {
+        toggle = opts.handler
+      },
+      registerCommand: vi.fn(),
+      setActiveTools: vi.fn(),
+    } as unknown as ExtensionAPI
+    const cache = vi.fn(() => ({
+      warm: async () => emptyVocabulary(),
+      get: async () => emptyVocabulary(),
+      dispose: vi.fn(),
+    }))
+    const custom = vi.fn()
+    const ctx = {
+      mode: 'rpc',
+      hasUI: false,
+      isIdle: () => true,
+      hasPendingMessages: () => false,
+      ui: { notify: vi.fn(), custom },
+    } as unknown as ExtensionContext
+    registerDictation(pi, { cache, supported: () => true })
+    events.get('session_start')?.({}, ctx)
+    await toggle?.(ctx)
+    expect(cache).not.toHaveBeenCalled()
+    expect(custom).not.toHaveBeenCalled()
+    const busy = { ...ctx, mode: 'tui', hasUI: true, isIdle: () => false } as ExtensionContext
+    await toggle?.(busy)
+    expect(custom).not.toHaveBeenCalled()
+    expect(registerTool).not.toHaveBeenCalled()
+  })
+})
+
+it('focused keyboard modal finishes into the editor and Escape restores the prior draft', async () => {
+  const { deps } = fake()
+  const startMic = vi.fn(deps.mic)
+  const events = new Map<string, (e: unknown, c: ExtensionContext) => unknown>()
+  let toggle!: (ctx: ExtensionContext) => Promise<void>
+  let modal!: { handleInput(data: string): void; dispose(): void }
+  const pi = {
+    on: (name: string, fn: (e: unknown, c: ExtensionContext) => unknown) => events.set(name, fn),
+    registerShortcut: (_key: string, opts: { handler: (ctx: ExtensionContext) => Promise<void> }) => {
+      toggle = opts.handler
+    },
+    registerCommand: vi.fn(),
+    sendUserMessage: vi.fn(),
+    getFlag: () => false,
+  } as unknown as ExtensionAPI
+  let editor = 'prior draft'
+  const ctx = {
+    mode: 'tui',
+    hasUI: true,
+    cwd: '/work',
+    isIdle: () => true,
+    hasPendingMessages: () => false,
+    ui: {
+      getEditorText: () => editor,
+      setEditorText: (value: string) => {
+        editor = value
+      },
+      setStatus: vi.fn(),
+      notify: vi.fn(),
+      custom: (
+        factory: (tui: unknown, theme: unknown, keys: unknown, done: (value: unknown) => void) => typeof modal,
+      ) =>
+        new Promise((resolve) => {
+          modal = factory({ requestRender: vi.fn() }, undefined, undefined, (value) => resolve(value))
+        }),
+    },
+  } as unknown as ExtensionContext
+  registerDictation(pi, {
+    supported: () => true,
+    cache: () => ({ warm: async () => emptyVocabulary(), get: async () => emptyVocabulary(), dispose: vi.fn() }),
+    config: () => ({ config: {}, warnings: [] }),
+    prepare: (_config, signal) => deps.prepare(signal),
+    listen: (bin, _config, hints) => deps.listen(bin, hints),
+    mic: (_config, onData, onError) => startMic(onData, onError),
+    complete: () => undefined,
+  })
+  events.get('session_start')?.({}, ctx)
+  const first = toggle(ctx)
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledOnce())
+  await Promise.resolve()
+  modal.handleInput('\r')
+  await first
+  expect(editor).toBe('prior draft raw words')
+  expect(pi.sendUserMessage).not.toHaveBeenCalled()
+  const second = toggle(ctx)
+  modal.handleInput('\x1b')
+  await second
+  expect(editor).toBe('prior draft raw words')
+  expect(pi.sendUserMessage).not.toHaveBeenCalled()
+  events.get('session_shutdown')?.({}, ctx)
+})
