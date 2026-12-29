@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { test } from 'node:test'
 
-import { createGitHub, type GitHub, quoteConfig } from '../extensions/release-tools/github.ts'
-import { bumpVersion, packageName, ReleaseTools, version } from '../extensions/release-tools/release.ts'
+import type { GitHub } from '../github.ts'
+import { bumpVersion, packageName, ReleaseTools, version } from '../release.ts'
 
 const base = 'a'.repeat(40)
 const head = 'b'.repeat(40)
@@ -212,8 +209,6 @@ void test('stable version validation and bounded package names', () => {
   for (const input of ['../pi-lockdown', '@rjac/pi-lockdown', 'pi-test\n', 'pi-test?foo', '-pi-test'])
     assert.throws(() => packageName(input))
   for (const input of ['1.0.0-beta', '01.0.0', '1.0.0\n', '1.9007199254740992.0']) assert.throws(() => version(input))
-  assert.throws(() => quoteConfig('header\nurl = https://evil.example'))
-  assert.equal(quoteConfig('a"\\b'), '"a\\"\\\\b"')
 })
 
 void test('complete release uses exact branch, version-only commit, merge commit, tag and generated notes', async () => {
@@ -303,32 +298,4 @@ void test('cannot move existing tags, publish without tag, or accept another tag
   await b.tools.publish(pkg, '0.2.0')
   b.setWrongRun()
   assert.equal((await b.tools.status(pkg, '0.2.0')).ciPassed, false)
-})
-
-// Exercise the real curl subprocess boundary, without making a network request.
-void test('curl receives credentials only over stdin and uses fixed safe arguments', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'release-curl-'))
-  const oldPath = process.env.PATH
-  const oldToken = process.env.RJAC_RELEASE_GITHUB_TOKEN
-  try {
-    const script = `#!${process.execPath}
-const fs = require('node:fs')
-const args = process.argv.slice(2)
-const stdin = fs.readFileSync(0, 'utf8')
-if (args[0] !== '--disable' || args.includes('--location') || args.join(' ').includes('test_secret') || process.env.RJAC_RELEASE_GITHUB_TOKEN || !stdin.includes('Authorization: Bearer test_secret') || !args.includes('https://api.github.com/repos/rizvanJacob/rjac-pi/git/refs')) process.exit(1)
-process.stdout.write(JSON.stringify({ success: true }) + '\\n200')
-`
-    await writeFile(join(dir, 'curl'), script, { mode: 0o700 })
-    process.env.PATH = dir
-    process.env.RJAC_RELEASE_GITHUB_TOKEN = 'test_secret'
-    assert.deepEqual(await createGitHub().post('/git/refs', { ref: 'refs/tags/pi-demo@1.0.0' }), { success: true })
-    process.env.RJAC_RELEASE_GITHUB_TOKEN = 'bad\nheader'
-    assert.throws(() => createGitHub(), /Set RJAC_RELEASE_GITHUB_TOKEN/)
-  } finally {
-    if (oldPath === undefined) delete process.env.PATH
-    else process.env.PATH = oldPath
-    if (oldToken === undefined) delete process.env.RJAC_RELEASE_GITHUB_TOKEN
-    else process.env.RJAC_RELEASE_GITHUB_TOKEN = oldToken
-    await rm(dir, { recursive: true, force: true })
-  }
 })

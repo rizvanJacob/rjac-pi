@@ -1,6 +1,6 @@
 # Repository-local release tools
 
-This Pi extension implements the release process for `rizvanJacob/rjac-pi`. It is automatically loaded from `.pi/extensions/release-tools/index.ts` when Pi is started in this repository. It is not an npm package and is not intended for other repositories.
+This Pi extension implements the release process for `rizvanJacob/rjac-pi`. It lives in the private workspace package `@repo/release-tools` (`packages/internal/release-tools`) and is loaded from `src/index.ts` via the `packages` list in `.pi/settings.json`. It is never released to npm and is not intended for other repositories.
 
 ## Setup
 
@@ -38,10 +38,10 @@ If the publish workflow is absent, incomplete or failed, do not treat npm stagin
 
 ## Verification
 
-Run the offline mocked tests with Node.js 22.18+:
+Run the offline mocked tests with Node.js 22.18+ (also run by `pnpm test`):
 
 ```bash
-node --test .pi/tests/release-tools.test.ts
+pnpm --filter @repo/release-tools test
 ```
 
 Then reload Pi in the repository and verify that `release_inspect` works for `pi-lockdown` with the configured token, that Lockdown prompts for mutation tools and denies them in a headless subagent. Use a disposable release candidate or the next actual release to exercise the full authenticated workflow; do not publish a test release just to validate the extension.

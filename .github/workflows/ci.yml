@@ -5,10 +5,6 @@ on:
       - '!.agents/**'
       - '!.pi/**'
       - '!plans/**'
-      - '.pi/extensions/release-tools/**'
-      - '.pi/tests/release-tools.test.ts'
-      - '.pi/tsconfig.json'
-      - '.pi/eslint.config.mjs'
   push:
     branches:
       - '**'
@@ -17,10 +13,6 @@ on:
       - '!.agents/**'
       - '!.pi/**'
       - '!plans/**'
-      - '.pi/extensions/release-tools/**'
-      - '.pi/tests/release-tools.test.ts'
-      - '.pi/tsconfig.json'
-      - '.pi/eslint.config.mjs'
 
 permissions:
   contents: read
@@ -48,5 +40,5 @@ jobs:
         run: pnpm lint
       - name: Check Types
         run: pnpm check-types
-      - name: Release tools tests
-        run: node --test .pi/tests/release-tools.test.ts
+      - name: Test
+        run: pnpm test

@@ -8,10 +8,10 @@
     "prepare": "husky",
     "format": "prettier --check \"**/*.{ts,js,mjs,json,yaml,yml,md}\"",
     "format:fix": "prettier --write \"**/*.{ts,js,mjs,json,yaml,yml,md}\"",
-    "check-types": "turbo check-types && tsc -p .pi/tsconfig.json",
+    "check-types": "turbo check-types",
     "test": "turbo test",
-    "lint": "turbo lint && eslint --config .pi/eslint.config.mjs .pi/extensions/release-tools .pi/tests/release-tools.test.ts",
-    "lint:fix": "turbo lint -- --fix && eslint --config .pi/eslint.config.mjs .pi/extensions/release-tools .pi/tests/release-tools.test.ts --fix",
+    "lint": "turbo lint",
+    "lint:fix": "turbo lint -- --fix",
     "build": "turbo build"
   },
   "keywords": [],

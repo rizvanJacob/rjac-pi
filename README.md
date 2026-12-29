@@ -17,7 +17,7 @@ Refer to [this folder](./setup/) for setup instructions.
 
 ## Release Steps
 
-For agent-assisted releases, use the repository-local [release tools](.pi/extensions/release-tools/README.md). They follow the same release flow with Lockdown permissions and retain the human npm approval step.
+For agent-assisted releases, use the repository-local [release tools](packages/internal/release-tools/README.md). They follow the same release flow with Lockdown permissions and retain the human npm approval step.
 
 If releasing an initial version, skip straight to step 3.
 

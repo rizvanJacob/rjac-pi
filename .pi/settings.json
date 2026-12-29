@@ -1,6 +1,7 @@
 {
   "packages": [
     "../packages/pi-lockdown/src/index.ts",
+    "../packages/internal/release-tools/src/index.ts",
     "npm:@plannotator/pi-extension",
     "npm:@dotc/pi-platform-ai-provider",
     "npm:@dotc/pi-core"
