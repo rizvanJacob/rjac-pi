@@ -1,16 +1,22 @@
 on:
   pull_request:
-    paths-ignore:
-      - '.agents/**'
-      - '.pi/**'
-      - 'plans/**'
+    paths:
+      - '**'
+      - '!.agents/**'
+      - '!.pi/**'
+      - '!plans/**'
+      - '.pi/extensions/release-tools/**'
+      - '.pi/tests/release-tools.test.ts'
   push:
     branches:
       - '**'
-    paths-ignore:
-      - '.agents/**'
-      - '.pi/**'
-      - 'plans/**'
+    paths:
+      - '**'
+      - '!.agents/**'
+      - '!.pi/**'
+      - '!plans/**'
+      - '.pi/extensions/release-tools/**'
+      - '.pi/tests/release-tools.test.ts'
 
 permissions:
   contents: read
@@ -38,3 +44,5 @@ jobs:
         run: pnpm lint
       - name: Check Types
         run: pnpm check-types
+      - name: Release tools tests
+        run: node --test .pi/tests/release-tools.test.ts
