@@ -10,16 +10,16 @@ This Pi extension implements the release process for `rizvanJacob/rjac-pi`. It i
 
 ## Workflow
 
-| Tool | Purpose |
-| --- | --- |
-| `release_inspect` | Inspect the current remote `develop` SHA, package version and tags. |
-| `release_prepare` | From that exact SHA, create `release/<package>/<version>` with a major/minor/patch version-only commit. |
-| `release_open_pr` | Open or resume the PR to `develop` with the prescribed title. |
-| `release_pr_status` | Read the PR, head SHA, review status and CI status. |
-| `release_merge_pr` | After human approval and passing CI, merge the exact inspected head, using a merge commit. |
-| `release_tag` | Create the annotated package tag on the verified merge commit or, for an initial release, the inspected `develop` SHA. |
-| `release_publish` | Publish the GitHub release with auto-generated notes from the existing tag. |
-| `release_status` | Check the specific release's publish workflow and obtain the npm approval link. |
+| Tool                | Purpose                                                                                                                |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `release_inspect`   | Inspect the current remote `develop` SHA, package version and tags.                                                    |
+| `release_prepare`   | From that exact SHA, create `release/<package>/<version>` with a major/minor/patch version-only commit.                |
+| `release_open_pr`   | Open or resume the PR to `develop` with the prescribed title.                                                          |
+| `release_pr_status` | Read the PR, head SHA, review status and CI status.                                                                    |
+| `release_merge_pr`  | After human approval and passing CI, merge the exact inspected head, using a merge commit.                             |
+| `release_tag`       | Create the annotated package tag on the verified merge commit or, for an initial release, the inspected `develop` SHA. |
+| `release_publish`   | Publish the GitHub release with auto-generated notes from the existing tag.                                            |
+| `release_status`    | Check the specific release's publish workflow and obtain the npm approval link.                                        |
 
 For a regular release, call these tools in order. Package names are unscoped (`pi-lockdown`, not `@rjac/pi-lockdown`). Use the current `developSha` from `release_inspect` for `release_prepare` and the current `headSha` from `release_pr_status` for `release_merge_pr`. Use the merged PR number in `release_tag` with `target: { "initial": false, "pr": 123 }`.
 

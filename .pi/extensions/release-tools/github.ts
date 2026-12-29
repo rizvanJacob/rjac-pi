@@ -22,7 +22,9 @@ export interface GitHub {
 
 /** Curl config values are quoted, never interpreted as shell or curl options. */
 export function quoteConfig(value: string): string {
-  if (/[\x00-\x1f\x7f]/.test(value)) throw new Error('Invalid curl config value.')
+  if ([...value].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) {
+    throw new Error('Invalid curl config value.')
+  }
   return `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
 }
 
@@ -51,9 +53,26 @@ export function createGitHub(signal?: AbortSignal): GitHub {
       const child = spawn(
         'curl',
         [
-          '--disable', '--config', '-', '--silent', '--show-error', '--globoff', '--proto', '=https',
-          '--connect-timeout', '10', '--max-time', '45', '--max-filesize', String(maxBytes),
-          '--request', method, '--url', `${baseUrl}${path}`, '--write-out', '\n%{http_code}',
+          '--disable',
+          '--config',
+          '-',
+          '--silent',
+          '--show-error',
+          '--globoff',
+          '--proto',
+          '=https',
+          '--connect-timeout',
+          '10',
+          '--max-time',
+          '45',
+          '--max-filesize',
+          String(maxBytes),
+          '--request',
+          method,
+          '--url',
+          `${baseUrl}${path}`,
+          '--write-out',
+          '\n%{http_code}',
         ],
         { env, stdio: ['pipe', 'pipe', 'ignore'], ...(signal ? { signal } : {}) },
       )

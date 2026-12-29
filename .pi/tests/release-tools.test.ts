@@ -35,9 +35,33 @@ function mock() {
   let wrongRun = false
   let opened = false
   const calls: { method: string; path: string; body?: object }[] = []
-  const pull = () => ({ number: 7, title: `chore(release): ${tag}`, state: merged ? 'closed' : 'open', draft: false, merged, merge_commit_sha: merged ? merge : null, html_url: 'https://github.com/rizvanJacob/rjac-pi/pull/7', head: { sha: head, ref: branch, repo }, base: { ref: 'develop', repo } })
-  const run = () => ({ id: 42, head_sha: head, head_branch: branch, status: 'completed', conclusion: badCi ? 'failure' : 'success', html_url: 'https://github.com/rizvanJacob/rjac-pi/actions/runs/42', created_at: '2026-12-29T12:00:00Z' })
-  const release = () => ({ tag_name: tag, draft: false, prerelease: false, html_url: 'https://github.com/rizvanJacob/rjac-pi/releases/tag/pi-lockdown@0.2.0', published_at: '2026-12-29T12:00:00Z' })
+  const pull = () => ({
+    number: 7,
+    title: `chore(release): ${tag}`,
+    state: merged ? 'closed' : 'open',
+    draft: false,
+    merged,
+    merge_commit_sha: merged ? merge : null,
+    html_url: 'https://github.com/rizvanJacob/rjac-pi/pull/7',
+    head: { sha: head, ref: branch, repo },
+    base: { ref: 'develop', repo },
+  })
+  const run = () => ({
+    id: 42,
+    head_sha: head,
+    head_branch: branch,
+    status: 'completed',
+    conclusion: badCi ? 'failure' : 'success',
+    html_url: 'https://github.com/rizvanJacob/rjac-pi/actions/runs/42',
+    created_at: '2026-12-29T12:00:00Z',
+  })
+  const release = () => ({
+    tag_name: tag,
+    draft: false,
+    prerelease: false,
+    html_url: 'https://github.com/rizvanJacob/rjac-pi/releases/tag/pi-lockdown@0.2.0',
+    published_at: '2026-12-29T12:00:00Z',
+  })
   function respond(method: string, requested: string, body?: object): unknown {
     calls.push({ method, path: requested, ...(body ? { body } : {}) })
     if (method === 'GET') {
@@ -45,19 +69,61 @@ function mock() {
       if (requested === `/git/ref/heads/${branch}`) return releaseHead ? ref(releaseHead) : null
       if (requested === `/git/ref/tags/${encodeURIComponent(tag)}`) return tagTarget ? ref(tagObject, 'tag') : null
       if (requested === `/git/tags/${tagObject}`) return { tag, object: { type: 'commit', sha: tagTarget } }
-      if (requested.startsWith('/git/matching-refs/tags/')) return priorTags ? [{ ref: 'refs/tags/pi-lockdown@0.1.0' }] : []
+      if (requested.startsWith('/git/matching-refs/tags/'))
+        return priorTags ? [{ ref: 'refs/tags/pi-lockdown@0.1.0' }] : []
       if (requested.startsWith('/git/commits/')) {
         const id = requested.split('/').at(-1)
-        return { sha: id, message: id === head ? `chore: bump ${pkg} to 0.2.0` : 'other commit', tree: { sha: id === base ? base : tree }, parents: id === merge ? (wrongMerge ? [{ sha: head }] : [{ sha: base }, { sha: head }]) : id === head ? [{ sha: base }] : [] }
+        return {
+          sha: id,
+          message: id === head ? `chore: bump ${pkg} to 0.2.0` : 'other commit',
+          tree: { sha: id === base ? base : tree },
+          parents:
+            id === merge
+              ? wrongMerge
+                ? [{ sha: head }]
+                : [{ sha: base }, { sha: head }]
+              : id === head
+                ? [{ sha: base }]
+                : [],
+        }
       }
-      if (requested.startsWith('/git/trees/')) return { sha: tree, truncated: false, tree: [{ path, type: 'blob', mode: '100644', sha: requested.includes(base) ? base : blob }] }
-      if (requested.startsWith('/git/blobs/')) return { encoding: 'base64', content: Buffer.from(JSON.stringify({ name: '@rjac/pi-lockdown', version: requested.endsWith(base) ? '0.1.0' : '0.2.0', ...(badManifest && !requested.endsWith(base) ? { scripts: { prepublishOnly: 'unexpected' } } : {}) })).toString('base64') }
-      if (requested.startsWith('/compare/')) return { status: 'ahead', files: [{ filename: path, status: 'modified' }, ...(extraFile ? [{ filename: '.github/workflows/publish.yml', status: 'modified' }] : [])] }
+      if (requested.startsWith('/git/trees/'))
+        return {
+          sha: tree,
+          truncated: false,
+          tree: [{ path, type: 'blob', mode: '100644', sha: requested.includes(base) ? base : blob }],
+        }
+      if (requested.startsWith('/git/blobs/'))
+        return {
+          encoding: 'base64',
+          content: Buffer.from(
+            JSON.stringify({
+              name: '@rjac/pi-lockdown',
+              version: requested.endsWith(base) ? '0.1.0' : '0.2.0',
+              ...(badManifest && !requested.endsWith(base) ? { scripts: { prepublishOnly: 'unexpected' } } : {}),
+            }),
+          ).toString('base64'),
+        }
+      if (requested.startsWith('/compare/'))
+        return {
+          status: 'ahead',
+          files: [
+            { filename: path, status: 'modified' },
+            ...(extraFile ? [{ filename: '.github/workflows/publish.yml', status: 'modified' }] : []),
+          ],
+        }
       if (requested.startsWith('/pulls?')) return opened ? [pull()] : []
       if (requested === '/pulls/7') return pull()
-      if (requested.startsWith('/pulls/7/reviews')) return changesRequested ? [{ user: { login: 'reviewer' }, state: 'CHANGES_REQUESTED', submitted_at: '2026-12-29T12:00:00Z' }] : []
+      if (requested.startsWith('/pulls/7/reviews'))
+        return changesRequested
+          ? [{ user: { login: 'reviewer' }, state: 'CHANGES_REQUESTED', submitted_at: '2026-12-29T12:00:00Z' }]
+          : []
       if (requested.startsWith('/actions/workflows/ci.yml/')) return { total_count: 1, workflow_runs: [run()] }
-      if (requested.startsWith('/actions/workflows/publish.yml/')) return { total_count: 1, workflow_runs: [{ ...run(), head_sha: merge, head_branch: wrongRun ? 'pi-other@0.2.0' : tag }] }
+      if (requested.startsWith('/actions/workflows/publish.yml/'))
+        return {
+          total_count: 1,
+          workflow_runs: [{ ...run(), head_sha: merge, head_branch: wrongRun ? 'pi-other@0.2.0' : tag }],
+        }
       if (requested.startsWith('/releases/tags/')) return published ? release() : null
     }
     if (method === 'POST') {
@@ -68,53 +134,125 @@ function mock() {
         else tagTarget = merge
         return {}
       }
-      if (requested === '/pulls') { opened = true; return pull() }
+      if (requested === '/pulls') {
+        opened = true
+        return pull()
+      }
       if (requested === '/git/tags') return { sha: tagObject }
-      if (requested === '/releases') { published = true; return release() }
+      if (requested === '/releases') {
+        published = true
+        return release()
+      }
     }
-    if (method === 'PUT' && requested === '/pulls/7/merge') { merged = true; develop = merge; return { merged, sha: merge } }
+    if (method === 'PUT' && requested === '/pulls/7/merge') {
+      merged = true
+      develop = merge
+      return { merged, sha: merge }
+    }
     throw new Error(`Unexpected mocked request: ${method} ${requested}`)
   }
   const api: GitHub = {
-    async get<T>(p: string) { return respond('GET', p) as T },
-    async optional<T>(p: string) { return respond('GET', p) as T | null },
-    async post<T>(p: string, b: object) { return respond('POST', p, b) as T },
-    async put<T>(p: string, b: object) { return respond('PUT', p, b) as T },
+    async get<T>(p: string) {
+      return respond('GET', p) as T
+    },
+    async optional<T>(p: string) {
+      return respond('GET', p) as T | null
+    },
+    async post<T>(p: string, b: object) {
+      return respond('POST', p, b) as T
+    },
+    async put<T>(p: string, b: object) {
+      return respond('PUT', p, b) as T
+    },
   }
-  return { tools: new ReleaseTools(api), calls, setDevelop: (id: string) => { develop = id }, setReleaseHead: () => { releaseHead = head }, setTag: (id: string) => { tagTarget = id }, setBadManifest: () => { badManifest = true }, setExtraFile: () => { extraFile = true }, setBadCi: () => { badCi = true }, setChangesRequested: () => { changesRequested = true }, setPriorTags: () => { priorTags = true }, setWrongMerge: () => { wrongMerge = true }, setWrongRun: () => { wrongRun = true }, setMerged: () => { merged = true; develop = merge } }
+  return {
+    tools: new ReleaseTools(api),
+    calls,
+    setDevelop: (id: string) => {
+      develop = id
+    },
+    setReleaseHead: () => {
+      releaseHead = head
+    },
+    setTag: (id: string) => {
+      tagTarget = id
+    },
+    setBadManifest: () => {
+      badManifest = true
+    },
+    setExtraFile: () => {
+      extraFile = true
+    },
+    setBadCi: () => {
+      badCi = true
+    },
+    setChangesRequested: () => {
+      changesRequested = true
+    },
+    setPriorTags: () => {
+      priorTags = true
+    },
+    setWrongMerge: () => {
+      wrongMerge = true
+    },
+    setWrongRun: () => {
+      wrongRun = true
+    },
+    setMerged: () => {
+      merged = true
+      develop = merge
+    },
+  }
 }
 
-test('stable version validation and bounded package names', () => {
+void test('stable version validation and bounded package names', () => {
   assert.equal(bumpVersion('0.1.2', 'major'), '1.0.0')
   assert.equal(bumpVersion('0.1.2', 'minor'), '0.2.0')
   assert.equal(bumpVersion('0.1.2', 'patch'), '0.1.3')
-  for (const input of ['../pi-lockdown', '@rjac/pi-lockdown', 'pi-test\n', 'pi-test?foo', '-pi-test']) assert.throws(() => packageName(input))
+  for (const input of ['../pi-lockdown', '@rjac/pi-lockdown', 'pi-test\n', 'pi-test?foo', '-pi-test'])
+    assert.throws(() => packageName(input))
   for (const input of ['1.0.0-beta', '01.0.0', '1.0.0\n', '1.9007199254740992.0']) assert.throws(() => version(input))
   assert.throws(() => quoteConfig('header\nurl = https://evil.example'))
   assert.equal(quoteConfig('a"\\b'), '"a\\"\\\\b"')
 })
 
-test('complete release uses exact branch, version-only commit, merge commit, tag and generated notes', async () => {
+void test('complete release uses exact branch, version-only commit, merge commit, tag and generated notes', async () => {
   const { tools, calls } = mock()
   assert.equal((await tools.inspect(pkg)).developSha, base)
   assert.equal((await tools.prepare(pkg, 'minor', base)).branch, branch)
   const treeRequest = calls.find((call) => call.method === 'POST' && call.path === '/git/trees')!
-  assert.deepEqual(treeRequest.body, { base_tree: base, tree: [{ path, mode: '100644', type: 'blob', content: '{\n  "name": "@rjac/pi-lockdown",\n  "version": "0.2.0"\n}\n' }] })
+  assert.deepEqual(treeRequest.body, {
+    base_tree: base,
+    tree: [
+      { path, mode: '100644', type: 'blob', content: '{\n  "name": "@rjac/pi-lockdown",\n  "version": "0.2.0"\n}\n' },
+    ],
+  })
   assert.equal((await tools.prepare(pkg, 'minor', base)).existing, true)
   assert.equal((await tools.openPr(pkg, '0.2.0')).number, 7)
   assert.equal((await tools.prStatus(7)).ci.passed, true)
   assert.equal((await tools.mergePr(7, head)).mergeCommitSha, merge)
   assert.deepEqual(calls.find((call) => call.method === 'PUT')?.body, { sha: head, merge_method: 'merge' })
   assert.equal((await tools.tag(pkg, '0.2.0', { initial: false, pr: 7 })).commitSha, merge)
-  assert.deepEqual(calls.find((call) => call.path === '/git/tags')?.body, { tag, message: tag, object: merge, type: 'commit' })
+  assert.deepEqual(calls.find((call) => call.path === '/git/tags')?.body, {
+    tag,
+    message: tag,
+    object: merge,
+    type: 'commit',
+  })
   assert.equal((await tools.tag(pkg, '0.2.0', { initial: false, pr: 7 })).existing, true)
   await tools.publish(pkg, '0.2.0')
-  assert.deepEqual(calls.find((call) => call.path === '/releases')?.body, { tag_name: tag, name: tag, generate_release_notes: true, draft: false, prerelease: false })
+  assert.deepEqual(calls.find((call) => call.path === '/releases')?.body, {
+    tag_name: tag,
+    name: tag,
+    generate_release_notes: true,
+    draft: false,
+    prerelease: false,
+  })
   assert.equal((await tools.publish(pkg, '0.2.0')).existing, true)
   assert.equal((await tools.status(pkg, '0.2.0')).ciPassed, true)
 })
 
-test('stale develop/head and unexpected release contents fail closed', async () => {
+void test('stale develop/head and unexpected release contents fail closed', async () => {
   const a = mock()
   await assert.rejects(a.tools.prepare(pkg, 'minor', head), /develop moved/)
   assert.equal(a.calls.filter((call) => call.method !== 'GET').length, 0)
@@ -129,7 +267,7 @@ test('stale develop/head and unexpected release contents fail closed', async () 
   assert.equal(b.calls.filter((call) => call.method !== 'GET').length, 0)
 })
 
-test('failed CI and changes-requested reviews block merges', async () => {
+void test('failed CI and changes-requested reviews block merges', async () => {
   const a = mock()
   a.setBadCi()
   await assert.rejects(a.tools.mergePr(7, head), /CI must pass/)
@@ -139,7 +277,7 @@ test('failed CI and changes-requested reviews block merges', async () => {
   assert.equal(b.calls.filter((call) => call.method !== 'GET').length, 0)
 })
 
-test('initial release only on develop without prior tags; noninitial requires actual merge commit', async () => {
+void test('initial release only on develop without prior tags; noninitial requires actual merge commit', async () => {
   const a = mock()
   a.setDevelop(merge)
   assert.equal((await a.tools.tag(pkg, '0.2.0', { initial: true, developSha: merge })).commitSha, merge)
@@ -153,7 +291,7 @@ test('initial release only on develop without prior tags; noninitial requires ac
   await assert.rejects(c.tools.tag(pkg, '0.2.0', { initial: false, pr: 7 }), /merge commit/)
 })
 
-test('cannot move existing tags, publish without tag, or accept another tag’s workflow', async () => {
+void test('cannot move existing tags, publish without tag, or accept another tag’s workflow', async () => {
   const a = mock()
   a.setMerged()
   a.setTag(head)
@@ -168,7 +306,7 @@ test('cannot move existing tags, publish without tag, or accept another tag’s 
 })
 
 // Exercise the real curl subprocess boundary, without making a network request.
-test('curl receives credentials only over stdin and uses fixed safe arguments', async () => {
+void test('curl receives credentials only over stdin and uses fixed safe arguments', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'release-curl-'))
   const oldPath = process.env.PATH
   const oldToken = process.env.RJAC_RELEASE_GITHUB_TOKEN

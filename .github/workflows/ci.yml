@@ -7,6 +7,8 @@ on:
       - '!plans/**'
       - '.pi/extensions/release-tools/**'
       - '.pi/tests/release-tools.test.ts'
+      - '.pi/tsconfig.json'
+      - '.pi/eslint.config.mjs'
   push:
     branches:
       - '**'
@@ -17,6 +19,8 @@ on:
       - '!plans/**'
       - '.pi/extensions/release-tools/**'
       - '.pi/tests/release-tools.test.ts'
+      - '.pi/tsconfig.json'
+      - '.pi/eslint.config.mjs'
 
 permissions:
   contents: read

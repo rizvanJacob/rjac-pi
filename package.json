@@ -8,10 +8,10 @@
     "prepare": "husky",
     "format": "prettier --check \"**/*.{ts,js,mjs,json,yaml,yml,md}\"",
     "format:fix": "prettier --write \"**/*.{ts,js,mjs,json,yaml,yml,md}\"",
-    "check-types": "turbo check-types",
+    "check-types": "turbo check-types && tsc -p .pi/tsconfig.json",
     "test": "turbo test",
-    "lint": "turbo lint",
-    "lint:fix": "turbo lint -- --fix",
+    "lint": "turbo lint && eslint --config .pi/eslint.config.mjs .pi/extensions/release-tools .pi/tests/release-tools.test.ts",
+    "lint:fix": "turbo lint -- --fix && eslint --config .pi/eslint.config.mjs .pi/extensions/release-tools .pi/tests/release-tools.test.ts --fix",
     "build": "turbo build"
   },
   "keywords": [],
@@ -27,10 +27,16 @@
   "packageManager": "pnpm@12.10.1",
   "type": "module",
   "devDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "@repo/eslint-config": "workspace:*",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.12.0",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
     "prettier": "^3.9.9",
-    "turbo": "^2.11.7"
+    "turbo": "^2.11.7",
+    "typebox": "*",
+    "typescript": "^7.0.2"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx,mjs}": [
