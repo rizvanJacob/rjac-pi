@@ -82,7 +82,7 @@ No changes to `schema.ts`.
 
 - [x] 1. `interruption.ts` + tests. `wasInterrupted` cases: equal turns, higher turn, missing values, already marked. `sweepDecision` cases: each status, interrupted, gone.
 - [x] 2. `hc.ts` parsers + tests with fixture JSON, including malformed output.
-- [ ] 3. `ownership.ts` ledger + tests.
+- [x] 3. `ownership.ts` ledger + tests.
 - [ ] 4. `agent.ts`:
   - read the baseline turn;
   - record the delivery (keep the `not_started` handling, with the text sniff as fallback);

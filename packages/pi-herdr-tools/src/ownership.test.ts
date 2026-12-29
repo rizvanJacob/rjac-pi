@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 
-import { isOwnChild, ownAddress, rememberSpawned, spawnedTerminals } from './ownership'
+import {
+  forgetSpawned,
+  isOwnChild,
+  markKept,
+  ownAddress,
+  recordBaseline,
+  recordSend,
+  recordSettled,
+  rememberSpawned,
+  spawnedTerminals,
+  turnState,
+} from './ownership'
 import { filterOwnChildren } from './target'
 
 describe('isOwnChild', () => {
@@ -61,6 +72,61 @@ describe('spawn bookkeeping', () => {
     expect(spawnedTerminals().has('t99')).toBe(false)
     rememberSpawned('t99')
     expect(spawnedTerminals().has('t99')).toBe(true)
+  })
+})
+
+describe('turn ledger', () => {
+  it('has no entry before anything is recorded', () => {
+    expect(turnState('L1')).toBeUndefined()
+  })
+
+  it('expects the next turn after a send at the baseline', () => {
+    recordBaseline('L2', 2)
+    recordSend('L2', 2)
+    expect(turnState('L2')).toEqual({ lastTurn: 3, interrupted: false, kept: false })
+  })
+
+  it('stays clean across send, settle and send again', () => {
+    recordBaseline('L3', 2)
+    recordSend('L3', 2)
+    recordSettled('L3', 3)
+    recordSend('L3', 3)
+    expect(turnState('L3')).toEqual({ lastTurn: 4, interrupted: false, kept: false })
+  })
+
+  it('is interrupted when a person ran a turn first', () => {
+    recordBaseline('L4', 2)
+    recordSend('L4', 3)
+    expect(turnState('L4')?.interrupted).toBe(true)
+  })
+
+  it('is interrupted when there was no baseline', () => {
+    recordSend('L5', 0)
+    expect(turnState('L5')?.interrupted).toBe(true)
+  })
+
+  it('is interrupted when the baseline turn was unknown', () => {
+    recordBaseline('L6', undefined)
+    recordSend('L6', 0)
+    expect(turnState('L6')?.interrupted).toBe(true)
+  })
+
+  it('is interrupted when the send turn is unknown', () => {
+    recordBaseline('L7', 2)
+    recordSend('L7', undefined)
+    expect(turnState('L7')).toEqual({ lastTurn: undefined, interrupted: true, kept: false })
+  })
+
+  it('marks a child kept', () => {
+    markKept('L8')
+    expect(turnState('L8')?.kept).toBe(true)
+  })
+
+  it('is cleared by forgetSpawned', () => {
+    rememberSpawned('L9')
+    recordBaseline('L9', 1)
+    forgetSpawned('L9')
+    expect(turnState('L9')).toBeUndefined()
   })
 })
 
