@@ -71,8 +71,8 @@ After **EACH STEP**, run code quality checks with the `code-quality-checker` sub
   - **Recognizer hints in `ps`.** While a recording runs, up to 100 hint names (scope folder names, branch words, top symbols and file names, all from Lockdown-allowed files) are passed to the native helper as a command-line argument. Other accounts on the same Mac can see them with `ps -axww`. No paths, file contents, audio or transcript are exposed.
 - [x] 10. **Package hygiene.** In `packages/pi-speech/package.json`: remove the unused `typebox` peer dependency, and bump `vitest` from `^3.2.4` to `^5.0.5` to match `pi-platform-ai-provider`. Update the lockfile, then run the package tests (vitest 5 may need test or config changes).
 - [x] 11. **Missing tests.** `/dictate raw`, `undo` and `status`; `session_shutdown` and `agent_start` during a recording (mic and child process released); Esc during cleanup restores the old editor text; ~~Lockdown legacy `warn` mode with the speech scanner, end to end~~ (deferred: Lockdown-side tests, to be done with later Lockdown changes).
-- [ ] 12. **Pi version (todo, user).** The user updates Pi and reruns the automated and manual checks, then decides the peer range (`^1.0.4` or raised). Record the result here.
-- [ ] 13. **Manual check.** Hand over to the user to reload Pi on macOS and check:
+- [x] 12. **Pi version (todo, user).** The user updates Pi and reruns the automated and manual checks, then decides the peer range (`^1.0.4` or raised). Record the result here. Result: Pi updated to 1.12.0; peer range stays `^1.0.4`. See [manual test results](2026-12-30-pi-speech-ui-manual-tests.md).
+- [ ] 13. **Manual check.** Results: [plans/2026-12-30-pi-speech-ui-manual-tests.md](2026-12-30-pi-speech-ui-manual-tests.md). Hand over to the user to reload Pi on macOS and check:
   - the modal (steps 1–4);
   - vocabulary status, and that recordings start without waiting (steps 5–7);
   - Enter and Esc while starting (step 8);
