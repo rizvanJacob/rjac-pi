@@ -196,6 +196,29 @@ describe('Git-backed policy-filtered vocabulary', () => {
     cache.dispose()
   })
 
+  it('status: scanning while a scan runs, ready with files, none without Lockdown or when policy allows nothing', async () => {
+    const p = policy()
+    const cache = new VocabularyCache(cwd, p.client)
+    expect(cache.status()).toBe('none')
+    const warming = cache.warm()
+    expect(cache.status()).toBe('scanning')
+    await warming
+    expect(cache.status()).toBe('ready')
+    const everything = ['src/auth.ts', 'src/odd[one].ts', '.gitignore', 'alias.ts'].map((f) => path.join(cwd, f))
+    p.change([cwd], everything)
+    expect(cache.status()).toBe('scanning')
+    await cache.warm()
+    expect(cache.status()).toBe('none')
+    cache.dispose()
+
+    // No Lockdown responder: no snapshot, nothing scanned.
+    const absent: PolicyClient = { snapshot: () => undefined, check: () => undefined, subscribe: () => () => {} }
+    const skipped = new VocabularyCache(cwd, absent)
+    await skipped.warm()
+    expect(skipped.status()).toBe('none')
+    skipped.dispose()
+  })
+
   it('single-flight and invalidation during a scan discard its pending snapshot', async () => {
     const p = policy()
     let started!: () => void

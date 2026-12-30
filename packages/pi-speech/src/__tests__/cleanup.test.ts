@@ -98,7 +98,6 @@ describe('strict model and minimal cleanup', () => {
         { name: 'calculatePayroll', path: 'src/payroll.ts', source: '/private/dir/src/payroll.ts' },
       ],
       localHints: ['private-branch'],
-      restricted: true,
     }
     const sent = cleanupPayload('get user by id in auth dot ts', 'existing', v)
     expect(sent).toContain('getUserById')

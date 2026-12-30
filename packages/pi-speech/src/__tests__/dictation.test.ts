@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { Recording, type RecordingDeps, registerDictation } from '../dictation.js'
 import { Listening } from '../listening.js'
 import type { LiveTranscription } from '../stt.js'
-import { emptyVocabulary } from '../vocab.js'
+import { emptyVocabulary, type VocabularyStatus } from '../vocab.js'
 
 function fake() {
   const live: LiveTranscription = {
@@ -103,6 +103,7 @@ describe('native dictation state', () => {
     const cache = vi.fn(() => ({
       warm: async () => emptyVocabulary(),
       get: async () => emptyVocabulary(),
+      status: () => 'none' as const,
       dispose: vi.fn(),
     }))
     const custom = vi.fn()
@@ -132,7 +133,7 @@ const theme = { fg: (colour: string, text: string) => `<${colour}>${text}</${col
 function modalHarness(deps: RecordingDeps, startMic = vi.fn(deps.mic), initialEditor = 'prior draft') {
   const events = new Map<string, (e: unknown, c: ExtensionContext) => unknown>()
   let toggle!: (ctx: ExtensionContext) => Promise<void>
-  const harness = { modal: undefined as unknown as Modal }
+  const harness = { modal: undefined as unknown as Modal, vocabulary: 'scanning' as VocabularyStatus }
   const pi = {
     on: (name: string, fn: (e: unknown, c: ExtensionContext) => unknown) => events.set(name, fn),
     registerShortcut: (_key: string, opts: { handler: (ctx: ExtensionContext) => Promise<void> }) => {
@@ -164,7 +165,12 @@ function modalHarness(deps: RecordingDeps, startMic = vi.fn(deps.mic), initialEd
   } as unknown as ExtensionContext
   registerDictation(pi, {
     supported: () => true,
-    cache: () => ({ warm: async () => emptyVocabulary(), get: async () => emptyVocabulary(), dispose: vi.fn() }),
+    cache: () => ({
+      warm: async () => emptyVocabulary(),
+      get: async () => emptyVocabulary(),
+      status: () => harness.vocabulary,
+      dispose: vi.fn(),
+    }),
     config: () => ({ config: {}, warnings: [] }),
     prepare: (_config, signal) => deps.prepare(signal),
     listen: (bin, _config, hints) => deps.listen(bin, hints),
@@ -233,6 +239,10 @@ it('? toggles the help panel, which resets per recording and leaves Enter/Esc wo
   expect(helpShown()).toBe(true)
   expect(harness.modal.render(120)[0]).not.toContain('? help')
   expect(harness.modal.render(120).join('\n')).toContain('cleanup: disabled')
+  // Help reads the live cache status, so it moves from scanning to ready while open.
+  expect(harness.modal.render(120).join('\n')).toContain('vocabulary: scanning')
+  harness.vocabulary = 'ready'
+  expect(harness.modal.render(120).join('\n')).toContain('vocabulary: ready')
   harness.modal.handleInput('?')
   expect(helpShown()).toBe(false)
   // Kitty keyboard protocol encodes Shift+/ as CSI-u.

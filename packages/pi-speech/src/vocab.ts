@@ -18,11 +18,12 @@ export interface Vocabulary {
   files: VocabularyFile[]
   symbols: VocabularySymbol[]
   localHints: string[]
-  restricted: boolean
 }
 
+export type VocabularyStatus = 'scanning' | 'ready' | 'none'
+
 export function emptyVocabulary(): Vocabulary {
-  return { files: [], symbols: [], localHints: [], restricted: true }
+  return { files: [], symbols: [], localHints: [] }
 }
 
 const run = promisify(execFile)
@@ -120,7 +121,7 @@ export async function scanVocabulary(
   git: GitRun = runGit,
 ): Promise<Vocabulary> {
   const abort = AbortSignal.any([signal, AbortSignal.timeout(SCAN_TIMEOUT)])
-  const result: Vocabulary = { files: [], symbols: [], localHints: [], restricted: false }
+  const result: Vocabulary = { files: [], symbols: [], localHints: [] }
   const seen = new Set<string>()
   const counts = new Map<string, VocabularySymbol & { count: number }>()
   // Bound candidate checks even when every candidate is denied.
@@ -128,26 +129,20 @@ export async function scanVocabulary(
   try {
     for (const scope of snapshot.scopes) {
       abort.throwIfAborted()
-      if (candidatesLeft <= 0) {
-        result.restricted = true
-        break
-      }
+      if (candidatesLeft <= 0) break
       try {
         const checked = policy.check(snapshot.generation, [scope])
         if (!checked) return emptyVocabulary()
         const scopeDecision = checked.decisions[0]
         if (!scopeDecision?.allowed || !scopeDecision.target || !lstatSync(scope).isDirectory()) {
-          result.restricted = true
           continue
         }
         const canonicalScope = realpathSync(scope)
         if (canonicalScope !== scopeDecision.target) {
-          result.restricted = true
           continue
         }
         const repo = (await git(scope, ['rev-parse', '--show-toplevel'], abort)).trim()
         if (!path.isAbsolute(repo) || !inside(realpathSync(repo), canonicalScope)) {
-          result.restricted = true
           continue
         }
         const listed = (await git(scope, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], abort))
@@ -156,7 +151,6 @@ export async function scanVocabulary(
         const candidates = [...new Set(listed)]
           .filter((name) => validRelative(name) && TEXT_NAME.test(name))
           .slice(0, candidatesLeft)
-        if (candidates.length < listed.length) result.restricted = true
         candidatesLeft -= candidates.length
         result.localHints.push(path.basename(scope))
         try {
@@ -184,7 +178,6 @@ export async function scanVocabulary(
               !decision.target ||
               !regularSource(scope, canonicalScope, relative, decision.target)
             ) {
-              result.restricted = true
               continue
             }
             if (seen.has(decision.target)) continue
@@ -235,15 +228,15 @@ export async function scanVocabulary(
               else if (counts.size < MAX_SYMBOLS * 2) counts.set(key, { ...file, name: symbol, count: 1 })
             }
           } catch {
-            result.restricted = true
+            /* Skip: a partial vocabulary is still usable. */
           }
         }
       } catch {
-        result.restricted = true
+        /* Skip: a partial vocabulary is still usable. */
       }
     }
   } catch {
-    result.restricted = true
+    /* Skip: a partial vocabulary is still usable. */
   }
   // Collection consistency check, not an outbound model check. Permission changes
   // during this scan invalidate the entire result; recording snapshots are retained.
@@ -255,7 +248,6 @@ export async function scanVocabulary(
     .slice(0, MAX_SYMBOLS)
     .map(({ name, path, source }) => ({ name, path, source }))
   result.localHints = [...new Set(result.localHints)].slice(0, 30)
-  if (!result.files.length) result.restricted = true
   return result
 }
 
@@ -326,6 +318,14 @@ export class VocabularyCache {
     const entry = this.entry?.generation === generation ? this.entry : undefined
     if (!entry || this.now() - entry.at >= TTL) void this.warm()
     return Promise.resolve(entry?.vocabulary ?? emptyVocabulary())
+  }
+
+  /** Live state for display: a scan in progress, a non-empty current entry, or nothing usable. */
+  status(): VocabularyStatus {
+    if (this.pending) return 'scanning'
+    const vocabulary =
+      this.entry?.generation === this.policy.snapshot()?.generation ? this.entry?.vocabulary : undefined
+    return vocabulary && (vocabulary.files.length || vocabulary.symbols.length) ? 'ready' : 'none'
   }
 
   dispose() {

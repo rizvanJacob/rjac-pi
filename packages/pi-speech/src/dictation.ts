@@ -17,7 +17,7 @@ import { type Mic, MIC_RATE, startMic } from './mic.js'
 import { type Complete, strictComplete } from './model.js'
 import { createPolicyClient } from './speech-policy.js'
 import { prepareApple, startAppleStream } from './stt.js'
-import { emptyVocabulary, type Vocabulary, VocabularyCache } from './vocab.js'
+import { emptyVocabulary, type Vocabulary, VocabularyCache, type VocabularyStatus } from './vocab.js'
 
 const STATE_LABEL = {
   preparing: ['Starting', 'warning'],
@@ -61,7 +61,6 @@ export type RecordState = 'preparing' | 'listening' | 'finishing' | 'done'
 export class Recording {
   state: RecordState = 'preparing'
   partial = ''
-  restricted = true
   private readonly controller = new AbortController()
   private listening: Listening | undefined
   private mic: Mic | undefined
@@ -79,8 +78,6 @@ export class Recording {
       // Snapshot once; cache refresh may continue for a later recording.
       this.vocabulary = await this.deps.vocabulary()
       if (this.controller.signal.aborted || this.state !== 'preparing') return
-      this.restricted = this.vocabulary.restricted
-      this.deps.onUpdate()
       const bin = await this.deps.prepare(this.controller.signal)
       if (this.controller.signal.aborted || this.state !== 'preparing') return
       this.listening = this.deps.listen(bin, recognizerHints(this.vocabulary))
@@ -172,7 +169,7 @@ export class Recording {
 }
 
 interface RuntimeDeps {
-  cache(pi: ExtensionAPI, cwd: string): Pick<VocabularyCache, 'warm' | 'get' | 'dispose'>
+  cache(pi: ExtensionAPI, cwd: string): Pick<VocabularyCache, 'warm' | 'get' | 'status' | 'dispose'>
   config(): ReturnType<typeof loadConfig>
   prepare(config: SpeechConfig, signal: AbortSignal): Promise<string>
   listen(bin: string, config: SpeechConfig, hints: string[]): Listening
@@ -228,6 +225,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
   })
 
   const cancelActive = () => recording?.cancel()
+  const vocabularyStatus = (): VocabularyStatus => cache?.status() ?? 'none'
   const cleanupState = (ctx: ExtensionContext, config: SpeechConfig) => {
     if (!config.model) return CLEANUP_STATE.disabled
     try {
@@ -286,7 +284,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
             const transcript = clean(current.partial)
             const helpPanel = showHelp
               ? [
-                  `Locale: ${config.locale ?? 'system'} · vocabulary: ${current.restricted ? 'restricted or unavailable' : 'ready'} · cleanup: ${cleanup}`,
+                  `Locale: ${config.locale ?? 'system'} · vocabulary: ${vocabularyStatus()} · cleanup: ${cleanup}`,
                   KEY_HINTS.join(' · '),
                 ].flatMap((line) => wrapTextWithAnsi(theme.fg('muted', line), width))
               : []
@@ -361,7 +359,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
       if (command === 'status') {
         const { config } = deps.config()
         ctx.ui.notify(
-          `Native Apple speech · locale: ${config.locale ?? 'system'} · cleanup: ${cleanupState(ctx, config)} · vocabulary: policy-scoped, warm/lazy`,
+          `Native Apple speech · locale: ${config.locale ?? 'system'} · cleanup: ${cleanupState(ctx, config)} · vocabulary: ${vocabularyStatus()}`,
         )
         return
       }
