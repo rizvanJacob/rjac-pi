@@ -1,6 +1,7 @@
 /* eslint-disable no-control-regex -- Reject unsafe terminal and path control characters explicitly. */
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
 import {
+  decodeKittyPrintable,
   matchesKey,
   stripTerminalSequences,
   truncateToWidth,
@@ -24,6 +25,13 @@ const STATE_LABEL = {
   finishing: ['Finishing', 'warning'],
   done: ['Finishing', 'warning'],
 } as const
+const CLEANUP_STATE = {
+  disabled: 'disabled',
+  available: 'configured and available',
+  unavailable: 'unavailable',
+} as const
+const HELP_HINT = '? help'
+const KEY_HINTS = ['Enter or Alt+M: finish', 'Esc: cancel', '?: hide help']
 const RECORD_LIMIT = 10 * 60_000
 const FINISH_TIMEOUT = 30_000
 
@@ -219,6 +227,14 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
   })
 
   const cancelActive = () => recording?.cancel()
+  const cleanupState = (ctx: ExtensionContext, config: SpeechConfig) => {
+    if (!config.model) return CLEANUP_STATE.disabled
+    try {
+      return deps.complete(ctx, config.model) ? CLEANUP_STATE.available : CLEANUP_STATE.unavailable
+    } catch {
+      return CLEANUP_STATE.unavailable
+    }
+  }
 
   const toggle = async (ctx: ExtensionContext) => {
     if (recording) {
@@ -256,28 +272,32 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
           },
         })
         recording = current
+        const cleanup = cleanupState(ctx, config)
+        let showHelp = false
         const modal = {
           render(width: number): string[] {
             const [word, colour] = STATE_LABEL[current.state]
             const state = `${theme.fg(colour, '●')} ${theme.fg('muted', word)}`
-            const help = theme.fg('muted', '? help')
+            const help = showHelp ? '' : theme.fg('muted', HELP_HINT)
             const gap = width - visibleWidth(state) - visibleWidth(help)
-            const title = gap >= 1 ? state + ' '.repeat(gap) + help : truncateToWidth(state, width)
-            const caption = `Locale: ${config.locale ?? 'system'} · vocabulary: ${current.restricted ? 'restricted or unavailable' : 'ready'}`
+            const title = help && gap >= 1 ? state + ' '.repeat(gap) + help : truncateToWidth(state, width)
             const transcript = stripTerminalSequences(current.partial).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
-            return [
-              title,
-              ...wrapTextWithAnsi(caption, width),
-              '',
-              ...wrapTextWithAnsi(transcript || 'Speak naturally.', width).slice(-12),
-              '',
-              ...wrapTextWithAnsi('Enter or Alt+M: finish · Esc: cancel', width),
-            ]
+            const helpPanel = showHelp
+              ? [
+                  `Locale: ${config.locale ?? 'system'} · vocabulary: ${current.restricted ? 'restricted or unavailable' : 'ready'} · cleanup: ${cleanup}`,
+                  KEY_HINTS.join(' · '),
+                ].flatMap((line) => wrapTextWithAnsi(theme.fg('muted', line), width))
+              : []
+            return [title, ...helpPanel, ...wrapTextWithAnsi(transcript || 'Speak naturally.', width).slice(-12)]
           },
           invalidate() {},
           handleInput(data: string) {
             if (matchesKey(data, 'escape') || matchesKey(data, 'ctrl+c')) current.cancel()
             else if (matchesKey(data, 'enter') || matchesKey(data, 'alt+m') || data === 'µ') void current.finish()
+            else if (data === '?' || decodeKittyPrintable(data) === '?') {
+              showHelp = !showHelp
+              tui.requestRender()
+            }
           },
           dispose() {
             current.cancel()
@@ -328,9 +348,8 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
       }
       if (command === 'status') {
         const { config } = deps.config()
-        const available = deps.complete(ctx, config.model) !== undefined
         ctx.ui.notify(
-          `Native Apple speech · locale: ${config.locale ?? 'system'} · cleanup: ${config.model ? (available ? 'configured and available' : 'unavailable') : 'disabled'} · vocabulary: policy-scoped, warm/lazy`,
+          `Native Apple speech · locale: ${config.locale ?? 'system'} · cleanup: ${cleanupState(ctx, config)} · vocabulary: policy-scoped, warm/lazy`,
         )
         return
       }

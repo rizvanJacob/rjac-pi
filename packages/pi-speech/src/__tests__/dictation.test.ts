@@ -221,3 +221,31 @@ it('state line shows the coloured indicator, muted word and muted help hint', as
   await run
   expect(ctx.ui.setStatus).not.toHaveBeenCalled()
 })
+
+it('? toggles the help panel, which resets per recording and leaves Enter/Esc working', async () => {
+  const { deps } = fake()
+  const { harness, startMic, toggle, editor } = modalHarness(deps)
+  const helpShown = () => harness.modal.render(120).some((line) => line.includes('Locale: system'))
+  const first = toggle()
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledOnce())
+  expect(helpShown()).toBe(false)
+  harness.modal.handleInput('?')
+  expect(helpShown()).toBe(true)
+  expect(harness.modal.render(120)[0]).not.toContain('? help')
+  expect(harness.modal.render(120).join('\n')).toContain('cleanup: disabled')
+  harness.modal.handleInput('?')
+  expect(helpShown()).toBe(false)
+  // Kitty keyboard protocol encodes Shift+/ as CSI-u.
+  harness.modal.handleInput('\x1b[47:63;2u')
+  expect(helpShown()).toBe(true)
+  harness.modal.handleInput('\r')
+  await first
+  expect(editor()).toBe('prior draft raw words')
+  const second = toggle()
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledTimes(2))
+  expect(helpShown()).toBe(false)
+  harness.modal.handleInput('?')
+  harness.modal.handleInput('\x1b')
+  await second
+  expect(editor()).toBe('prior draft raw words')
+})
