@@ -5,7 +5,7 @@ import path from 'node:path'
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { matchNames, recognizerHints } from '../matching.js'
+import { matchNames } from '../matching.js'
 import type { PolicyClient, PolicySnapshot } from '../speech-policy.js'
 import { type GitRun, runGit, scanVocabulary, VocabularyCache } from '../vocab.js'
 
@@ -119,7 +119,6 @@ describe('Git-backed policy-filtered vocabulary', () => {
     expect(matchNames('please fix get user by id in auth dot ts', v)).toEqual(
       expect.arrayContaining([expect.objectContaining({ name: 'getUserById' })]),
     )
-    expect(recognizerHints(v)).not.toContain('deniedSecretName')
   })
 
   it('keeps subdirectory scope and skips ordinary non-Git directories', async () => {

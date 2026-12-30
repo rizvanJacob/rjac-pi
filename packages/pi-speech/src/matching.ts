@@ -130,14 +130,3 @@ export function matchNames(transcript: string, vocabulary: Vocabulary, limit = 3
     .sort((a, b) => b.score - a.score || b.heard.length - a.heard.length)
     .slice(0, Math.min(limit, 30))
 }
-
-export function recognizerHints(vocabulary: Vocabulary): string[] {
-  const out = new Set<string>()
-  const add = (name: string) => {
-    if (name.length >= 3 && name.length <= 60 && out.size < 100) out.add(name)
-  }
-  vocabulary.localHints.forEach(add)
-  vocabulary.symbols.slice(0, 30).forEach(({ name }) => add(name))
-  vocabulary.files.slice(0, 2000).forEach(({ path }) => add(basename(path)))
-  return [...out]
-}

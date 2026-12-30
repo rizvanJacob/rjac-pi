@@ -164,14 +164,12 @@ Output exactly one JSON object {"text":"the edited prompt"} with no markdown fen
         { name: 'getUserById', path: 'src/auth.ts', source: '/private/dir/src/auth.ts' },
         { name: 'calculatePayroll', path: 'src/payroll.ts', source: '/private/dir/src/payroll.ts' },
       ],
-      localHints: ['private-branch'],
     }
     const sent = cleanupPayload('get user by id in auth dot ts', 'existing', v)
     expect(sent).toContain('getUserById')
     expect(sent).not.toContain('calculatePayroll')
     expect(sent).not.toContain('payroll.ts')
     expect(sent).not.toContain('/private/dir')
-    expect(sent).not.toContain('private-branch')
     expect(JSON.parse(sent)).toMatchObject({ transcript: 'get user by id in auth dot ts', editor: 'existing' })
   })
   it('invalid config does not select a model or custom executable', () => {

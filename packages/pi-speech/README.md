@@ -54,7 +54,7 @@ With cleanup enabled, a single bounded text-only request sends raw dictation, ex
 
 After interactive session initialization, vocabulary warms asynchronously from live Lockdown policy. Git discovers tracked and non-ignored untracked files under the current directory and explicitly permitted directory scopes. For example, adding `../shared-library` to Lockdown's `fileAccess.allowRead` lets the scanner include that Git directory. A file allowance, wildcard, broad external grant or write-only rule does not discover another repository. Subdirectory scopes stay scoped; non-Git directories are skipped.
 
-Every candidate must receive an explicit allow from the effective Lockdown read evaluator before its name is retained or contents searched. A denial, prompt, symlink, special file, binary or excluded dependency/build path is skipped. Git uses exact literal file operands for the text/declaration searches, without unrestricted grep. Branch hints stay local to recognition. No background permission prompts or new agent-callable tools.
+Every candidate must receive an explicit allow from the effective Lockdown read evaluator before its name is retained or contents searched. A denial, prompt, symlink, special file, binary or excluded dependency/build path is skipped. Git uses exact literal file operands for the text/declaration searches, without unrestricted grep. Vocabulary is used only to pick cleanup candidates; the speech recognizer gets none (see [Recognizer hints](#recognizer-hints-tried-and-removed)). No background permission prompts or new agent-callable tools.
 
 The in-memory cache expires 60 seconds after scanning. A recording never waits for a scan: it uses the current cache, and an expired cache starts a background rescan whose result is used from the next recording on. A recording started before the first warm-up finishes uses an empty vocabulary. Scope changes invalidate the cache and rescan in the background; the current recording retains its initial snapshot. No periodic scan, transcript files, audio dumps or learned dictionary.
 
@@ -63,4 +63,14 @@ Lockdown is a trusted extension policy, not an OS sandbox. Apple model assets an
 Accepted limits:
 
 - **Lockdown impersonation.** The vocabulary policy events are plain strings on Pi's shared event bus. With Lockdown loaded, a second responder makes the reply ambiguous and the scan fails closed. Without Lockdown, any loaded extension could answer and allow every path. This is accepted because loaded extensions are trusted code.
-- **Recognizer hints in `ps`.** While a recording runs, up to 100 hint names (scope folder names, branch words, top symbols and file names, all from Lockdown-allowed files) are passed to the native helper as a command-line argument. Other accounts on the same Mac can see them with `ps -axww`. No paths, file contents, audio or transcript are exposed.
+
+## Recognizer hints: tried and removed
+
+Earlier versions passed up to 100 vocabulary names to Apple's recognizer as `AnalysisContext.contextualStrings` (Apple's limit is 100 phrases). They were removed on 2026-12-30 after testing showed no benefit:
+
+- **Raw names** (scope folder, branch words, top 30 symbols, then file names such as `rawPath`, `SKILL.md`): no visible effect. Identifiers came out as plain words ("scan vocabulary", "match path policy"), and `pi-chakra-v2-docs` as "pie check up with 2 dogs".
+- **Split phrases** (symbol and file names split by camelCase, PascalCase, snake_case and kebab-case into phrases of 2+ words, shortest first): no visible effect either. Ordinary words ("thinking level", "dispatch defaults", "clean transcript") were recognized correctly with or without a hint. The one hinted phrase that needed help, "worktree path", still came out as "work tree path" and "work 3 path".
+- **Why:** hints only bias word choice. They can't make the recognizer write camelCase, `.ts` or kebab-case, so identifiers come out as plain words either way, and cleanup turns them back into names using the vocabulary candidates. Two-word phrases in this repo numbered 357, so the 100-phrase limit also left most names out. Unusual single words (for example `herdr`) are where a hint could matter, but they weren't tested.
+- **Side effect removed:** the hints went to the native helper as a command-line argument, visible to other local accounts through `ps`.
+
+The vocabulary scan is unchanged: cleanup still uses it for up to 30 relevant candidates.

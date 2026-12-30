@@ -1,7 +1,7 @@
 // On-device speech recognition for pi-speech with Apple's SpeechAnalyzer (macOS 26+).
-// No account, no network after the one-time model download, contextual strings for code names.
+// No account, no network after the one-time model download.
 //
-//   apple-stt stream [--rate 16000] [--words …] [--locale …]   (s16le mono PCM on stdin)
+//   apple-stt stream [--rate 16000] [--locale …]   (s16le mono PCM on stdin)
 //       → JSON lines: {"volatile": "…"} while speaking (only the words not yet settled, so lines
 //         stay short over a long recording), {"final": "…"} per settled segment (at pauses),
 //         {"done": true, "text": "…"} after stdin closes
@@ -24,7 +24,6 @@ func fail(_ message: String) -> Never {
 
 struct Options {
 	var mode = ""
-	var words: [String] = []
 	var locale: String?
 	var rate = 16000.0
 }
@@ -37,7 +36,6 @@ func parse() -> Options {
 	while !args.isEmpty {
 		let a = args.removeFirst()
 		switch a {
-		case "--words": o.words = (args.isEmpty ? "" : args.removeFirst()).split(separator: "\n").map(String.init).filter { !$0.isEmpty }
 		case "--locale": o.locale = args.isEmpty ? nil : args.removeFirst()
 		case "--rate": o.rate = Double(args.isEmpty ? "16000" : args.removeFirst()) ?? 16000
 		default: fail("unknown argument")
@@ -62,11 +60,6 @@ func prepare(_ o: Options) async throws -> (SpeechAnalyzer, SpeechTranscriber, L
 		try await request.downloadAndInstall()
 	}
 	let analyzer = SpeechAnalyzer(modules: [transcriber])
-	if !o.words.isEmpty {
-		let context = AnalysisContext()
-		context.contextualStrings[.general] = Array(o.words.prefix(100))
-		try await analyzer.setContext(context)
-	}
 	return (analyzer, transcriber, locale)
 }
 

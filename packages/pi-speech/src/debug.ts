@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent'
 
 import type { RecordingResult } from './dictation.js'
-import { matchNames, recognizerHints } from './matching.js'
+import { matchNames } from './matching.js'
 import type { Vocabulary, VocabularyStatus } from './vocab.js'
 
 // Debug-only: registered inactive; a session opts in via `defaultTools`/Lockdown `customTools`.
@@ -23,7 +23,7 @@ export function registerDebugTools(pi: ExtensionAPI, source: DebugSource): void 
     name: 'describe_vocab',
     label: 'Describe Vocabulary',
     description:
-      'Debug pi-speech: vocabulary status, counts, recognizer hints, and files/symbols (optionally filtered). ' +
+      'Debug pi-speech: vocabulary status, counts, and files/symbols (optionally filtered). ' +
       'Pass `transcript` to see the cleanup candidates it would match. Waits for a running scan.',
     defaultActive: false,
     parameters: {
@@ -53,9 +53,7 @@ export function registerDebugTools(pi: ExtensionAPI, source: DebugSource): void 
       const symbols = v.symbols.filter((s) => `${s.name} ${s.path}`.toLowerCase().includes(needle))
       return text({
         status: source.status(),
-        counts: { files: v.files.length, symbols: v.symbols.length, localHints: v.localHints.length },
-        localHints: v.localHints,
-        recognizerHints: recognizerHints(v),
+        counts: { files: v.files.length, symbols: v.symbols.length },
         matched: { files: files.length, symbols: symbols.length },
         files: files.slice(0, max).map((f) => f.path),
         symbols: symbols.slice(0, max).map((s) => `${s.name} (${s.path})`),

@@ -22,8 +22,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
 
-function argumentsFor(locale?: string, hints: string[] = []): string[] {
-  return [...(locale ? ['--locale', locale] : []), ...(hints.length ? ['--words', hints.join('\n')] : [])]
+function argumentsFor(locale?: string): string[] {
+  return locale ? ['--locale', locale] : []
 }
 
 /** Compiles the helper into the trusted agent directory and checks required locale assets. */
@@ -73,13 +73,8 @@ function stop(child: ChildProcessWithoutNullStreams) {
 }
 
 /** A single streaming request, with bounded pipe buffering and no fallback on helper failure. */
-export function startAppleStream(
-  bin: string,
-  rate: number,
-  locale: string | undefined,
-  hints: string[],
-): LiveTranscription {
-  const child = spawn(bin, ['stream', '--rate', String(rate), ...argumentsFor(locale, hints.slice(0, 100))], {
+export function startAppleStream(bin: string, rate: number, locale: string | undefined): LiveTranscription {
+  const child = spawn(bin, ['stream', '--rate', String(rate), ...argumentsFor(locale)], {
     stdio: ['pipe', 'pipe', 'pipe'],
   })
   let finals = ''

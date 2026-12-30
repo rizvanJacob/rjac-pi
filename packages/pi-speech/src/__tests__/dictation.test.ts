@@ -213,7 +213,7 @@ function modalHarness(
     }),
     config: () => ({ config: {}, warnings: [] }),
     prepare: (_config, signal) => deps.prepare(signal),
-    listen: (bin, _config, hints) => deps.listen(bin, hints),
+    listen: (bin) => deps.listen(bin),
     mic: (_config, onData, onError) => startMic(onData, onError),
     complete: () => undefined,
     ...overrides,

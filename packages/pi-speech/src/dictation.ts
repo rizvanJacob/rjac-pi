@@ -13,7 +13,6 @@ import { type LoadedConfig, loadSettings, type SpeechConfig, speechDir, type Thi
 import type { DebugSource } from './debug.js'
 import { cleanTranscript, combine } from './distill.js'
 import { Listening } from './listening.js'
-import { recognizerHints } from './matching.js'
 import { type Mic, MIC_RATE, startMic } from './mic.js'
 import { type Complete, strictComplete } from './model.js'
 import { createPolicyClient } from './speech-policy.js'
@@ -48,7 +47,7 @@ export interface RecordingResult {
 export interface RecordingDeps {
   vocabulary(): Promise<Vocabulary>
   prepare(signal: AbortSignal): Promise<string>
-  listen(bin: string, hints: string[]): Listening
+  listen(bin: string): Listening
   mic(onData: (pcm: Buffer) => void, onError: (message: string) => void): Mic
   complete(): Complete | undefined
   configured: boolean
@@ -82,7 +81,7 @@ export class Recording {
       if (this.controller.signal.aborted || this.state !== 'preparing') return
       const bin = await this.deps.prepare(this.controller.signal)
       if (this.controller.signal.aborted || this.state !== 'preparing') return
-      this.listening = this.deps.listen(bin, recognizerHints(this.vocabulary))
+      this.listening = this.deps.listen(bin)
       this.listening.onText = (text) => {
         this.partial = text
         this.deps.onUpdate()
@@ -173,7 +172,7 @@ interface RuntimeDeps {
   cache(pi: ExtensionAPI, cwd: string): Pick<VocabularyCache, 'warm' | 'get' | 'status' | 'dispose'>
   config(ctx: ExtensionContext): LoadedConfig
   prepare(config: SpeechConfig, signal: AbortSignal): Promise<string>
-  listen(bin: string, config: SpeechConfig, hints: string[]): Listening
+  listen(bin: string, config: SpeechConfig): Listening
   mic(config: SpeechConfig, onData: (pcm: Buffer) => void, onError: (message: string) => void): Mic
   complete(ctx: ExtensionContext, configured?: string, thinking?: ThinkingSetting): Complete | undefined
   supported(): boolean
@@ -183,7 +182,7 @@ const defaultDeps: RuntimeDeps = {
   cache: (pi, cwd) => new VocabularyCache(cwd, createPolicyClient(pi, cwd)),
   config: (ctx) => loadSettings(ctx.cwd, ctx.isProjectTrusted()),
   prepare: (config, signal) => prepareApple(speechDir(), config.locale, signal),
-  listen: (bin, config, hints) => new Listening(startAppleStream(bin, MIC_RATE, config.locale, hints)),
+  listen: (bin, config) => new Listening(startAppleStream(bin, MIC_RATE, config.locale)),
   mic: startMic,
   complete: strictComplete,
   supported: () => process.platform === 'darwin',
@@ -274,7 +273,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
             if (epoch === sessionEpoch) prepared = { locale: config.locale, bin }
             return bin
           },
-          listen: (bin, hints) => deps.listen(bin, config, hints),
+          listen: (bin) => deps.listen(bin, config),
           mic: (onData, onError) => deps.mic(config, onData, onError),
           complete: () => deps.complete(ctx, config.model, config.thinking),
           configured: !!config.model,

@@ -31,7 +31,6 @@ describe('debug tools', () => {
       { path: 'README.md', source: '/w/README.md' },
     ],
     symbols: [{ name: 'getUserById', path: 'src/auth.ts', source: '/w/src/auth.ts' }],
-    localHints: ['work'],
   }
 
   it('registers both tools inactive', () => {
@@ -45,7 +44,7 @@ describe('debug tools', () => {
   it('describe_vocab reports counts, filters and transcript candidates', async () => {
     const { call } = setup(vocabulary)
     const all = await call('describe_vocab')
-    expect(all).toMatchObject({ status: 'ready', counts: { files: 2, symbols: 1, localHints: 1 } })
+    expect(all).toMatchObject({ status: 'ready', counts: { files: 2, symbols: 1 } })
     const filtered = await call('describe_vocab', { filter: 'AUTH', transcript: 'fix get user by id' })
     expect(filtered).toMatchObject({ files: ['src/auth.ts'], symbols: ['getUserById (src/auth.ts)'] })
     expect(filtered.candidates).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'getUserById' })]))

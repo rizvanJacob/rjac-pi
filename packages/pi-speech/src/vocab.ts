@@ -17,13 +17,12 @@ export interface VocabularySymbol extends VocabularyFile {
 export interface Vocabulary {
   files: VocabularyFile[]
   symbols: VocabularySymbol[]
-  localHints: string[]
 }
 
 export type VocabularyStatus = 'scanning' | 'ready' | 'none'
 
 export function emptyVocabulary(): Vocabulary {
-  return { files: [], symbols: [], localHints: [] }
+  return { files: [], symbols: [] }
 }
 
 const run = promisify(execFile)
@@ -121,7 +120,7 @@ export async function scanVocabulary(
   git: GitRun = runGit,
 ): Promise<Vocabulary> {
   const abort = AbortSignal.any([signal, AbortSignal.timeout(SCAN_TIMEOUT)])
-  const result: Vocabulary = { files: [], symbols: [], localHints: [] }
+  const result: Vocabulary = { files: [], symbols: [] }
   const seen = new Set<string>()
   const counts = new Map<string, VocabularySymbol & { count: number }>()
   // Nested scopes list the same files again; check and count each one once.
@@ -155,15 +154,6 @@ export async function scanVocabulary(
           .slice(0, candidatesLeft)
         candidatesLeft -= candidates.length
         for (const name of candidates) listedPaths.add(path.resolve(scope, name))
-        result.localHints.push(path.basename(scope))
-        try {
-          const branch = (await git(scope, ['rev-parse', '--abbrev-ref', 'HEAD'], abort)).trim()
-          if (branch !== 'HEAD' && branch.length <= 128 && !/[\x00-\x1f\x7f]/.test(branch)) {
-            result.localHints.push(...branch.split(/[/_.-]+/).filter((word) => word.length >= 4))
-          }
-        } catch {
-          /* Optional local hint only. */
-        }
 
         for (let offset = 0; offset < candidates.length; offset += BATCH) {
           abort.throwIfAborted()
@@ -250,7 +240,6 @@ export async function scanVocabulary(
     .sort((a, b) => weight(b) - weight(a))
     .slice(0, MAX_SYMBOLS)
     .map(({ name, path, source }) => ({ name, path, source }))
-  result.localHints = [...new Set(result.localHints)].slice(0, 30)
   return result
 }
 
