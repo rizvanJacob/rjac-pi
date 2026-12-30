@@ -142,24 +142,57 @@ describe('Git-backed policy-filtered vocabulary', () => {
     expect(git.mock.calls.some(([, args]) => args.includes('grep'))).toBe(false)
   })
 
-  it('warm/cache hit, lazy refresh after 60 seconds, and policy-change invalidation', async () => {
+  it('get() never waits: warm entry, stale entry during one background rescan, policy change rescans', async () => {
     const p = policy()
     let now = 0
     const git = vi.fn<GitRun>(runGit)
+    // One `rev-parse --show-toplevel` in cwd per scan.
+    const scans = () => git.mock.calls.filter(([dir, args]) => dir === cwd && args.includes('--show-toplevel')).length
     const cache = new VocabularyCache(cwd, p.client, git, () => now)
     const first = await cache.warm()
     expect(first.symbols.some((s) => s.name === 'SharedService')).toBe(true)
-    const calls = git.mock.calls.length
+    expect(scans()).toBe(1)
     now = 59_999
-    expect(await cache.get()).toEqual(first)
-    expect(git.mock.calls.length).toBe(calls)
+    expect(await cache.get()).toBe(first)
+    expect(scans()).toBe(1)
     now = 60_001
-    expect(await cache.get(5000)).toEqual(first)
-    expect(git.mock.calls.length).toBeGreaterThan(calls)
+    // Expired: the old entry comes back at once and exactly one rescan starts.
+    expect(await cache.get()).toBe(first)
+    expect(await cache.get()).toBe(first)
+    await vi.waitFor(() => expect(scans()).toBe(2))
+    const refreshed = await cache.warm()
+    expect(refreshed).not.toBe(first)
+    expect(scans()).toBe(2)
+    expect(await cache.get()).toBe(refreshed)
+    // A policy change drops the entry and starts one rescan; get() does not wait for it.
     p.change([cwd])
-    const next = await cache.get(5000)
+    expect((await cache.get()).files).toEqual([])
+    await vi.waitFor(() => expect(scans()).toBe(3))
+    const next = await cache.warm()
+    expect(scans()).toBe(3)
     expect(next.symbols.some((s) => s.name === 'SharedService')).toBe(false)
+    // Earlier snapshots are never mutated by later scans.
     expect(first.symbols.some((s) => s.name === 'SharedService')).toBe(true)
+    cache.dispose()
+  })
+
+  it('get() before warm-up finishes returns an empty vocabulary without waiting', async () => {
+    const p = policy()
+    let release!: () => void
+    const waiting = new Promise<void>((r) => {
+      release = r
+    })
+    const git = vi.fn<GitRun>(async (dir, args, signal) => {
+      await waiting
+      return runGit(dir, args, signal)
+    })
+    const cache = new VocabularyCache(cwd, p.client, git)
+    const warming = cache.warm()
+    expect((await cache.get()).files).toEqual([])
+    release()
+    const warmed = await warming
+    expect(warmed.files.length).toBeGreaterThan(0)
+    expect(await cache.get()).toBe(warmed)
     cache.dispose()
   })
 

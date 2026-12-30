@@ -270,13 +270,12 @@ interface Pending {
   promise: Promise<Vocabulary>
 }
 
-/** Session-local warm/lazy cache. New recordings join pending scans; in-flight snapshots are immutable. */
+/** Session-local cache. Recordings never wait: they get the current entry while any rescan runs in the background. */
 export class VocabularyCache {
   private entry: CacheEntry | undefined
   private pending: Pending | undefined
   private unsubscribe: () => void
   private disposed = false
-  private begun = false
 
   constructor(
     private readonly cwd: string,
@@ -286,8 +285,7 @@ export class VocabularyCache {
   ) {
     this.unsubscribe = policy.subscribe(() => {
       this.invalidate()
-      // Handle the initial readiness notification regardless of extension load order.
-      if (!this.begun) void this.warm()
+      void this.warm()
     })
   }
 
@@ -301,11 +299,11 @@ export class VocabularyCache {
     if (this.disposed) return Promise.resolve(emptyVocabulary())
     const snapshot = this.policy.snapshot()
     if (!snapshot) return Promise.resolve(emptyVocabulary())
-    this.begun = true
     if (this.entry?.generation === snapshot.generation && this.now() - this.entry.at < TTL)
       return Promise.resolve(this.entry.vocabulary)
     if (this.pending?.generation === snapshot.generation) return this.pending.promise
-    this.invalidate()
+    // Keep the expired entry: get() serves it until this rescan lands.
+    this.pending?.controller.abort()
     const controller = new AbortController()
     const generation = snapshot.generation
     const promise = scanVocabulary(this.cwd, this.policy, snapshot, controller.signal, this.git)
@@ -322,18 +320,12 @@ export class VocabularyCache {
     return promise
   }
 
-  async get(waitMs = 500): Promise<Vocabulary> {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    try {
-      return await Promise.race([
-        this.warm(),
-        new Promise<Vocabulary>((resolve) => {
-          timer = setTimeout(() => resolve(emptyVocabulary()), waitMs)
-        }),
-      ])
-    } finally {
-      if (timer) clearTimeout(timer)
-    }
+  /** Current entry for this policy generation (empty before the first scan); starts a rescan if missing or expired. */
+  get(): Promise<Vocabulary> {
+    const generation = this.policy.snapshot()?.generation
+    const entry = this.entry?.generation === generation ? this.entry : undefined
+    if (!entry || this.now() - entry.at >= TTL) void this.warm()
+    return Promise.resolve(entry?.vocabulary ?? emptyVocabulary())
   }
 
   dispose() {
