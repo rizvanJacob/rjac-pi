@@ -43,11 +43,10 @@
     "@types/node": "^22.20.5",
     "eslint": "^10.12.0",
     "typescript": "^7.0.2",
-    "vitest": "^3.2.4"
+    "vitest": "^5.0.5"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "^1.0.4",
-    "typebox": "*",
     "@earendil-works/pi-tui": "^1.0.4"
   }
 }
