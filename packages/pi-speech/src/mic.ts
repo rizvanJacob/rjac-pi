@@ -16,7 +16,7 @@ function ffmpegPath(configured?: string): string {
       /* next fixed location */
     }
   }
-  throw new Error('Install ffmpeg (brew install ffmpeg) or set its absolute path in pi-speech/config.json.')
+  throw new Error('Install ffmpeg (brew install ffmpeg) or set speech.ffmpeg in settings.json.')
 }
 
 export interface Mic {

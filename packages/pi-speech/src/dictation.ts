@@ -9,7 +9,7 @@ import {
   wrapTextWithAnsi,
 } from '@earendil-works/pi-tui'
 
-import { loadConfig, type SpeechConfig, speechDir } from './config.js'
+import { type LoadedConfig, loadSettings, type SpeechConfig, speechDir } from './config.js'
 import type { DebugSource } from './debug.js'
 import { cleanTranscript, combine } from './distill.js'
 import { Listening } from './listening.js'
@@ -168,7 +168,7 @@ export class Recording {
 
 interface RuntimeDeps {
   cache(pi: ExtensionAPI, cwd: string): Pick<VocabularyCache, 'warm' | 'get' | 'status' | 'dispose'>
-  config(): ReturnType<typeof loadConfig>
+  config(ctx: ExtensionContext): LoadedConfig
   prepare(config: SpeechConfig, signal: AbortSignal): Promise<string>
   listen(bin: string, config: SpeechConfig, hints: string[]): Listening
   mic(config: SpeechConfig, onData: (pcm: Buffer) => void, onError: (message: string) => void): Mic
@@ -178,7 +178,7 @@ interface RuntimeDeps {
 
 const defaultDeps: RuntimeDeps = {
   cache: (pi, cwd) => new VocabularyCache(cwd, createPolicyClient(pi, cwd)),
-  config: loadConfig,
+  config: (ctx) => loadSettings(ctx.cwd, ctx.isProjectTrusted()),
   prepare: (config, signal) => prepareApple(speechDir(), config.locale, signal),
   listen: (bin, config, hints) => new Listening(startAppleStream(bin, MIC_RATE, config.locale, hints)),
   mic: startMic,
@@ -194,6 +194,8 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
   let last: RecordingResult | undefined
   let sessionEpoch = 0
   let opening = false
+  // Read once per session; `/reload` restarts the session and reads them again.
+  let settings: LoadedConfig = { config: {}, warnings: [] }
   // Helper path from the first successful compile + check, per locale; reused for the session.
   let prepared: { locale: string | undefined; bin: string } | undefined
   const interactive = (ctx: ExtensionContext) =>
@@ -207,7 +209,10 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
     last = undefined
     cache?.dispose()
     cache = undefined
+    settings = { config: {}, warnings: [] }
     if (!interactive(ctx) || !deps.supported()) return
+    settings = deps.config(ctx)
+    for (const warning of settings.warnings) ctx.ui.notify(warning, 'warning')
     cache = deps.cache(pi, ctx.cwd)
     void cache.warm()
   })
@@ -220,6 +225,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
     cache = undefined
     last = undefined
     prepared = undefined
+    settings = { config: {}, warnings: [] }
   })
   pi.on('agent_start', () => {
     recording?.cancel()
@@ -251,8 +257,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
       return
     }
     const before = ctx.ui.getEditorText()
-    const { config, warnings } = deps.config()
-    for (const warning of warnings) ctx.ui.notify(warning, 'warning')
+    const { config } = settings
     const epoch = sessionEpoch
     opening = true
     let error: string | undefined
@@ -363,7 +368,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
         return
       }
       if (command === 'status') {
-        const { config } = deps.config()
+        const { config } = settings
         ctx.ui.notify(
           `Native Apple speech · locale: ${config.locale ?? 'system'} · cleanup: ${cleanupState(ctx, config)} · vocabulary: ${vocabularyStatus()}`,
         )

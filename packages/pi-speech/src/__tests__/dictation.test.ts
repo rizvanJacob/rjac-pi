@@ -231,6 +231,28 @@ function modalHarness(
   }
 }
 
+it('loads settings once per session, warns once, and reloads on the next session', async () => {
+  const { deps } = fake()
+  const config = vi.fn(() => ({ config: {}, warnings: ['Invalid cleanup model; cleanup disabled.'] }))
+  const { harness, events, ctx, startMic, toggle, dictate } = modalHarness(deps, undefined, 'prior draft', { config })
+  expect(config).toHaveBeenCalledTimes(1)
+  for (let i = 1; i <= 2; i++) {
+    const run = toggle()
+    await vi.waitFor(() => expect(startMic).toHaveBeenCalledTimes(i))
+    harness.modal.handleInput('\x1b')
+    await run
+  }
+  await dictate('status')
+  expect(config).toHaveBeenCalledTimes(1)
+  const warned = () =>
+    vi.mocked(ctx.ui.notify).mock.calls.filter(([message]) => message === 'Invalid cleanup model; cleanup disabled.')
+  expect(warned()).toHaveLength(1)
+  events.get('session_shutdown')?.({}, ctx)
+  events.get('session_start')?.({}, ctx)
+  expect(config).toHaveBeenCalledTimes(2)
+  expect(warned()).toHaveLength(2)
+})
+
 it('focused keyboard modal finishes into the editor and Escape restores the prior draft', async () => {
   const { deps } = fake()
   const { harness, events, ctx, pi, startMic, toggle, editor } = modalHarness(deps)

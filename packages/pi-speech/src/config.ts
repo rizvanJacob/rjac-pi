@@ -1,7 +1,16 @@
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 
-import { getAgentDir } from '@earendil-works/pi-coding-agent'
+import { getAgentDir, SettingsManager } from '@earendil-works/pi-coding-agent'
+
+export const SETTINGS_KEY = 'speech'
+
+/** The documented `speech` key in Pi's global and workspace `settings.json`. All keys are optional. */
+export interface PiSpeechSettings {
+  locale?: string
+  model?: string | null
+  ffmpeg?: string
+  microphone?: string
+}
 
 export interface SpeechConfig {
   locale?: string
@@ -53,12 +62,14 @@ export function parseConfig(value: unknown): LoadedConfig {
   return { config, warnings }
 }
 
-/** Read only the user agent directory. No project overrides or migration. */
-export function loadConfig(dir = speechDir()): LoadedConfig {
+/** Pi merges global and workspace settings (workspace wins); an untrusted project contributes nothing. */
+export function loadSettings(cwd: string, projectTrusted: boolean, agentDir = getAgentDir()): LoadedConfig {
+  let value: unknown
   try {
-    return parseConfig(JSON.parse(readFileSync(path.join(dir, 'config.json'), 'utf8')))
-  } catch (error) {
-    if ((error as { code?: unknown }).code === 'ENOENT') return { config: {}, warnings: [] }
-    return { config: {}, warnings: ['Unable to load pi-speech config; cleanup disabled.'] }
+    const settings = SettingsManager.create(cwd, agentDir, { projectTrusted }).getSettings() as Record<string, unknown>
+    value = settings[SETTINGS_KEY]
+  } catch {
+    return { config: {}, warnings: ['Unable to load pi-speech settings; using defaults.'] }
   }
+  return value === undefined ? { config: {}, warnings: [] } : parseConfig(value)
 }
