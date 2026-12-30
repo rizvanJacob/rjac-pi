@@ -1,4 +1,4 @@
-# pi-herdr-tools
+# @rjac/pi-herdr-tools
 
 Pi extension exposing [herdr-core](https://herdr.dev) (`hc`) to the agent: dispatch sub-agents that
 are **visible in Herdr** instead of hidden child processes, watch them, steer them, and clean up

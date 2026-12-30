@@ -1,8 +1,8 @@
 {
-  "name": "@dotc/pi-herdr-tools",
+  "name": "@rjac/pi-herdr-tools",
   "version": "0.1.0",
   "description": "Pi extension providing herdr tools: observe and control herdr-core terminals and agents, and dispatch visible sub-agents.",
-  "author": "DOTC",
+  "author": "R Jacob",
   "license": "MIT",
   "keywords": [
     "pi-herdr-tools"
