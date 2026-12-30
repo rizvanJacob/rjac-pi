@@ -24,12 +24,12 @@ No npm release is needed for the above.
 
 - `Alt+M` or `/dictate`: start recording in an idle interactive session.
 - The recording modal's top line shows `●` and the state: Starting (yellow), Listening (red) or Finishing (yellow). Any text already in the editor is shown dimmed (last 3 lines) above the live transcript. Pi's footer shows no dictation status.
-- `?` in the modal: show or hide help (locale, vocabulary, cleanup availability, thinking level, prompt and key hints). Help starts hidden for each recording.
+- `?` in the modal: show or hide help (locale, vocabulary, cleanup model, thinking level, prompt and key hints). Help starts hidden for each recording.
 - Enter or Alt+M in the focused recording modal: finish. Review the inserted text before pressing Enter again to submit normally.
 - Escape: cancel and restore the earlier editor content.
 - `/dictate raw`: replace the editor with the pre-recording text plus the most recent raw utterance.
 - `/dictate undo`: restore the pre-recording editor text.
-- `/dictate status`: show locale, vocabulary status, cleanup availability, thinking level and whether a custom prompt is used (never the prompt text).
+- `/dictate status`: show locale, vocabulary status, cleanup (the model ID when available, otherwise `disabled` or `unavailable`), thinking level and whether a custom prompt is used (never the prompt text).
 
 No dictation in headless, RPC or Lockdown subagent sessions. Normal Pi keyboard controls and Lockdown dialogs are unchanged. No voice approval, automatic submission, conversational voice mode, TTS, remote session control or agent tools.
 

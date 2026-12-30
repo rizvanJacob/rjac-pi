@@ -404,7 +404,7 @@ it('/dictate raw, undo and status use the last recording and live state', async 
   harness.vocabulary = 'ready'
   await dictate('status')
   expect(ctx.ui.notify).toHaveBeenLastCalledWith(
-    'Native Apple speech · Locale: en-US · vocabulary: ready · cleanup: configured and available · thinking: low · prompt: custom',
+    'Native Apple speech · Locale: en-US · vocabulary: ready · cleanup: p/m · thinking: low · prompt: custom',
   )
   expect(vi.mocked(ctx.ui.notify).mock.calls.flat().join('\n')).not.toContain('Secret instructions')
 })

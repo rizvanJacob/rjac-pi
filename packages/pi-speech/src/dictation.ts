@@ -27,7 +27,6 @@ const STATE_LABEL = {
 } as const
 const CLEANUP_STATE = {
   disabled: 'disabled',
-  available: 'configured and available',
   unavailable: 'unavailable',
 } as const
 const HELP_HINT = '? help'
@@ -238,7 +237,8 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
   const cleanupState = (ctx: ExtensionContext, config: SpeechConfig) => {
     if (!config.model) return CLEANUP_STATE.disabled
     try {
-      return deps.complete(ctx, config.model) ? CLEANUP_STATE.available : CLEANUP_STATE.unavailable
+      // The model ID comes from settings; strip terminal sequences before rendering it.
+      return deps.complete(ctx, config.model) ? clean(config.model) : CLEANUP_STATE.unavailable
     } catch {
       return CLEANUP_STATE.unavailable
     }
