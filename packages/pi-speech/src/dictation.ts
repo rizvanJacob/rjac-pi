@@ -52,6 +52,7 @@ export interface RecordingDeps {
   mic(onData: (pcm: Buffer) => void, onError: (message: string) => void): Mic
   complete(): Complete | undefined
   configured: boolean
+  instructions?: string | undefined
   onUpdate(): void
   done(result: RecordingResult | undefined, error?: string): void
 }
@@ -137,6 +138,8 @@ export class Recording {
         complete,
         this.controller.signal,
         this.deps.configured,
+        undefined,
+        this.deps.instructions,
       )
       if (this.controller.signal.aborted) return
       this.state = 'done'
@@ -275,6 +278,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
           mic: (onData, onError) => deps.mic(config, onData, onError),
           complete: () => deps.complete(ctx, config.model, config.thinking),
           configured: !!config.model,
+          instructions: config.cleanupPrompt,
           onUpdate: () => tui.requestRender(),
           done: (value, message) => {
             error = message

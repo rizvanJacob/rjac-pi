@@ -11,6 +11,7 @@ export interface PiSpeechSettings {
   thinking?: ThinkingSetting
   ffmpeg?: string
   microphone?: string
+  cleanupPrompt?: string
 }
 
 // Mirrors MODEL_THINKING_LEVELS in @earendil-works/pi-ai, which isn't a dependency of this package.
@@ -23,6 +24,7 @@ export interface SpeechConfig {
   thinking?: ThinkingSetting
   ffmpeg?: string
   microphone?: string
+  cleanupPrompt?: string
 }
 
 export interface LoadedConfig {
@@ -54,6 +56,14 @@ export function parseConfig(value: unknown): LoadedConfig {
   if (raw.thinking !== undefined) {
     if (THINKING_LEVELS.includes(raw.thinking as ThinkingSetting)) config.thinking = raw.thinking as ThinkingSetting
     else warnings.push('Invalid cleanup thinking level; using off.')
+  }
+  if (raw.cleanupPrompt !== undefined) {
+    const prompt = raw.cleanupPrompt
+    // eslint-disable-next-line no-control-regex -- Newline and tab are the only allowed control characters.
+    const unsafe = /[\x00-\x08\x0b-\x1f\x7f]/
+    if (typeof prompt === 'string' && prompt.trim() && prompt.length <= 8000 && !unsafe.test(prompt))
+      config.cleanupPrompt = prompt
+    else warnings.push('Invalid cleanup prompt; using the built-in prompt.')
   }
   if (raw.locale !== undefined) {
     if (typeof raw.locale === 'string' && /^[A-Za-z0-9-]{2,64}$/.test(raw.locale)) config.locale = raw.locale

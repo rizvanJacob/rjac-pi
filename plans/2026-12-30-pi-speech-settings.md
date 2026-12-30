@@ -93,7 +93,7 @@ After **EACH STEP**, run code quality checks with the `code-quality-checker` sub
   - settings are read once per session, not per recording.
 
 - [x] 2. **`thinking` setting.** Validate against Pi's levels, default `off`. `strictComplete(ctx, model, thinking)` omits `reasoning` for `off` and passes other levels through. Tests: default sends no `reasoning`; `low` sends `reasoning: 'low'`; an invalid value warns and uses `off`.
-- [ ] 3. **`cleanupPrompt` setting.** Split `CLEANUP_SYSTEM` into `CLEANUP_INSTRUCTIONS` and `CLEANUP_OUTPUT_FORMAT` without changing the default text. `cleanTranscript` takes optional instructions and always appends the format. Tests:
+- [x] 3. **`cleanupPrompt` setting.** Split `CLEANUP_SYSTEM` into `CLEANUP_INSTRUCTIONS` and `CLEANUP_OUTPUT_FORMAT` without changing the default text. `cleanTranscript` takes optional instructions and always appends the format. Tests:
   - the default system prompt is byte-identical to today's `CLEANUP_SYSTEM`;
   - a custom prompt replaces the instructions and is followed by the unchanged format line;
   - too long, or with control characters: warning plus the built-in instructions;
