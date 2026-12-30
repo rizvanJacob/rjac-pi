@@ -129,7 +129,7 @@ type Modal = { render(width: number): string[]; handleInput(data: string): void;
 // Tags colours so tests can assert which theme colour wraps which text.
 const theme = { fg: (colour: string, text: string) => `<${colour}>${text}</${colour}>` }
 
-function modalHarness(deps: RecordingDeps, startMic = vi.fn(deps.mic)) {
+function modalHarness(deps: RecordingDeps, startMic = vi.fn(deps.mic), initialEditor = 'prior draft') {
   const events = new Map<string, (e: unknown, c: ExtensionContext) => unknown>()
   let toggle!: (ctx: ExtensionContext) => Promise<void>
   const harness = { modal: undefined as unknown as Modal }
@@ -142,7 +142,7 @@ function modalHarness(deps: RecordingDeps, startMic = vi.fn(deps.mic)) {
     sendUserMessage: vi.fn(),
     getFlag: () => false,
   } as unknown as ExtensionAPI
-  let editor = 'prior draft'
+  let editor = initialEditor
   const ctx = {
     mode: 'tui',
     hasUI: true,
@@ -248,4 +248,25 @@ it('? toggles the help panel, which resets per recording and leaves Enter/Esc wo
   harness.modal.handleInput('\x1b')
   await second
   expect(editor()).toBe('prior draft raw words')
+})
+
+it('shows the cleaned editor text dimmed (last 3 lines) above a 12-line transcript', async () => {
+  const { deps, live } = fake()
+  const before = 'one\ntwo\nthree\nfo\x07ur\x1b[31m\nfive'
+  const { harness, startMic, toggle } = modalHarness(deps, undefined, before)
+  const run = toggle()
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledOnce())
+  live.onPartial(Array.from({ length: 20 }, (_, i) => `line${i}`).join('\n'))
+  const lines = harness.modal.render(120)
+  expect(lines.slice(1, 4)).toEqual(['<dim>three</dim>', '<dim>four</dim>', '<dim>five</dim>'])
+  expect(lines.slice(4)).toHaveLength(12)
+  expect(lines.at(-1)).toBe('line19')
+  harness.modal.handleInput('\x1b')
+  await run
+  const empty = modalHarness(fake().deps, undefined, '  ')
+  const next = empty.toggle()
+  await vi.waitFor(() => expect(empty.harness.modal).toBeDefined())
+  expect(empty.harness.modal.render(120).slice(1)).toEqual(['Speak naturally.'])
+  empty.harness.modal.handleInput('\x1b')
+  await next
 })

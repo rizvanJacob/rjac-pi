@@ -32,6 +32,7 @@ const CLEANUP_STATE = {
 } as const
 const HELP_HINT = '? help'
 const KEY_HINTS = ['Enter or Alt+M: finish', 'Esc: cancel', '?: hide help']
+const clean = (text: string) => stripTerminalSequences(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
 const RECORD_LIMIT = 10 * 60_000
 const FINISH_TIMEOUT = 30_000
 
@@ -274,6 +275,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
         recording = current
         const cleanup = cleanupState(ctx, config)
         let showHelp = false
+        const editorText = clean(before).trim()
         const modal = {
           render(width: number): string[] {
             const [word, colour] = STATE_LABEL[current.state]
@@ -281,14 +283,24 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
             const help = showHelp ? '' : theme.fg('muted', HELP_HINT)
             const gap = width - visibleWidth(state) - visibleWidth(help)
             const title = help && gap >= 1 ? state + ' '.repeat(gap) + help : truncateToWidth(state, width)
-            const transcript = stripTerminalSequences(current.partial).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
+            const transcript = clean(current.partial)
             const helpPanel = showHelp
               ? [
                   `Locale: ${config.locale ?? 'system'} · vocabulary: ${current.restricted ? 'restricted or unavailable' : 'ready'} · cleanup: ${cleanup}`,
                   KEY_HINTS.join(' · '),
                 ].flatMap((line) => wrapTextWithAnsi(theme.fg('muted', line), width))
               : []
-            return [title, ...helpPanel, ...wrapTextWithAnsi(transcript || 'Speak naturally.', width).slice(-12)]
+            const editorLines = editorText
+              ? wrapTextWithAnsi(editorText, width)
+                  .slice(-3)
+                  .map((line) => theme.fg('dim', line))
+              : []
+            return [
+              title,
+              ...helpPanel,
+              ...editorLines,
+              ...wrapTextWithAnsi(transcript || 'Speak naturally.', width).slice(-12),
+            ]
           },
           invalidate() {},
           handleInput(data: string) {
