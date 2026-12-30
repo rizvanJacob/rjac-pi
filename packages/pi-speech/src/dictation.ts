@@ -196,6 +196,8 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
   let last: RecordingResult | undefined
   let sessionEpoch = 0
   let opening = false
+  // Helper path from the first successful compile + check, per locale; reused for the session.
+  let prepared: { locale: string | undefined; bin: string } | undefined
   const interactive = (ctx: ExtensionContext) =>
     ctx.hasUI &&
     ctx.mode === 'tui' &&
@@ -219,6 +221,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
     cache?.dispose()
     cache = undefined
     last = undefined
+    prepared = undefined
   })
   pi.on('agent_start', () => {
     recording?.cancel()
@@ -259,7 +262,12 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
       const result = await ctx.ui.custom<RecordingResult | undefined>((tui, theme, _keys, done) => {
         const current = new Recording(before, {
           vocabulary: () => cache?.get() ?? Promise.resolve(emptyVocabulary()),
-          prepare: (signal) => deps.prepare(config, signal),
+          prepare: async (signal) => {
+            if (prepared && prepared.locale === config.locale) return prepared.bin
+            const bin = await deps.prepare(config, signal)
+            if (epoch === sessionEpoch) prepared = { locale: config.locale, bin }
+            return bin
+          },
           listen: (bin, hints) => deps.listen(bin, config, hints),
           mic: (onData, onError) => deps.mic(config, onData, onError),
           complete: () => deps.complete(ctx, config.model),

@@ -260,6 +260,32 @@ it('? toggles the help panel, which resets per recording and leaves Enter/Esc wo
   expect(editor()).toBe('prior draft raw words')
 })
 
+it('prepares the speech helper once per session and does not save a failed check', async () => {
+  const { deps } = fake()
+  const prepare = vi.fn<RecordingDeps['prepare']>().mockRejectedValueOnce(new Error('check failed'))
+  prepare.mockResolvedValue('/bin/helper')
+  deps.prepare = prepare
+  const { harness, events, ctx, startMic, toggle } = modalHarness(deps)
+  // A failed check cancels the recording and is not saved.
+  await toggle()
+  expect(prepare).toHaveBeenCalledTimes(1)
+  for (let i = 1; i <= 2; i++) {
+    const run = toggle()
+    await vi.waitFor(() => expect(startMic).toHaveBeenCalledTimes(i))
+    harness.modal.handleInput('\x1b')
+    await run
+  }
+  expect(prepare).toHaveBeenCalledTimes(2)
+  // Shutdown clears the saved helper.
+  events.get('session_shutdown')?.({}, ctx)
+  events.get('session_start')?.({}, ctx)
+  const run = toggle()
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledTimes(3))
+  harness.modal.handleInput('\x1b')
+  await run
+  expect(prepare).toHaveBeenCalledTimes(3)
+})
+
 it('shows the cleaned editor text dimmed (last 3 lines) above a 12-line transcript', async () => {
   const { deps, live } = fake()
   const before = 'one\ntwo\nthree\nfo\x07ur\x1b[31m\nfive'
