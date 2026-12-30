@@ -66,6 +66,37 @@ describe('native dictation state', () => {
     expect(deps.done).toHaveBeenCalledOnce()
     expect(deps.done).toHaveBeenCalledWith(undefined, undefined)
   })
+  it('Enter while starting is ignored and listening begins; Esc cancels while listening and finishing', async () => {
+    const { deps, mic, live } = fake()
+    let release!: (bin: string) => void
+    deps.prepare = () =>
+      new Promise((resolve) => {
+        release = resolve
+      })
+    const recording = new Recording('', deps)
+    const started = recording.start()
+    await vi.waitFor(() => expect(release).toBeDefined())
+    await recording.finish()
+    expect(recording.state).toBe('preparing')
+    expect(deps.done).not.toHaveBeenCalled()
+    release('/bin/helper')
+    await started
+    expect(recording.state).toBe('listening')
+    recording.cancel()
+    expect(deps.done).toHaveBeenCalledWith(undefined, undefined)
+    expect(mic.stop).toHaveBeenCalled()
+    expect(live.cancel).toHaveBeenCalled()
+
+    const second = fake()
+    second.live.end = () => new Promise(() => {})
+    const finishing = new Recording('', second.deps)
+    await finishing.start()
+    void finishing.finish()
+    expect(finishing.state).toBe('finishing')
+    finishing.cancel()
+    expect(second.deps.done).toHaveBeenCalledWith(undefined, undefined)
+    expect(second.live.cancel).toHaveBeenCalled()
+  })
   it('configured model failure and registry exception fall back to raw', async () => {
     const { deps } = fake()
     deps.configured = true

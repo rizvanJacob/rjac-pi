@@ -107,10 +107,7 @@ export class Recording {
   }
 
   async finish(): Promise<void> {
-    if (this.state === 'preparing') {
-      this.cancel()
-      return
-    }
+    // Ignored while starting; listening begins normally and a later Enter finishes.
     if (this.state !== 'listening' || !this.listening) return
     this.state = 'finishing'
     this.mic?.stop()
