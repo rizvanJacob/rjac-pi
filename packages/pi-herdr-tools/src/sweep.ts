@@ -40,6 +40,8 @@ export async function sweepChildren(pi: ExtensionAPI, cwd: string): Promise<void
       } else if (decision === 'kill') {
         const killed = await runHc(pi, ['kill', address], { cwd })
         if (killed.code !== 0) continue
+        // `kill` returns before the program is gone; `rm` refuses a live terminal.
+        await runHc(pi, ['wait', address, '--timeout', '5'], { cwd })
         const removed = await runHc(pi, ['rm', address], { cwd })
         if (removed.code === 0) forgetSpawned(address)
       }
