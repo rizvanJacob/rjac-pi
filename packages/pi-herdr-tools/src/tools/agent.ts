@@ -540,10 +540,14 @@ export function registerAgentTool(pi: ExtensionAPI, getChildEnv: () => string[])
         const tools = mergeJoins(joins)
         const result = await runFor(agent, task, dispatchCwd)
         const notes = childNotes(result)
+        const where = result.address ? ` @${result.address}` : ''
+        const failure = [`Agent ${agent.name}${where} failed: ${result.error}`, result.output]
+          .filter(Boolean)
+          .join('\n')
         const text = [
           toolNotes(tools),
           notes.interrupted,
-          result.error !== undefined ? `Agent ${agent.name} failed: ${result.error}` : result.output,
+          result.error !== undefined ? failure : result.output,
           notes.followUp,
         ]
           .filter(Boolean)
