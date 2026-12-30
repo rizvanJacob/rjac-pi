@@ -132,6 +132,34 @@ describe('Git-backed policy-filtered vocabulary', () => {
     expect(v.files.map((f) => f.path)).toEqual(['../shared/sub/other.ts'])
   })
 
+  it('checks and counts each file once when scopes nest, and still scans nested repositories', async () => {
+    const p = policy([cwd, path.join(cwd, 'src')])
+    const checked: string[] = []
+    const counting: PolicyClient = {
+      ...p.client,
+      check(generation, paths) {
+        checked.push(...paths)
+        return p.client.check(generation, paths)
+      },
+    }
+    const v = await scanVocabulary(cwd, counting, counting.snapshot()!, new AbortController().signal)
+    expect(checked.filter((f) => f === path.join(cwd, 'src/auth.ts'))).toHaveLength(1)
+    expect(new Set(checked).size).toBe(checked.length)
+    expect(v.files.filter((f) => f.path === 'src/auth.ts')).toHaveLength(1)
+
+    // A repository inside another repository, and one inside a non-Git folder.
+    const inner = path.join(cwd, 'inner')
+    const outer = path.join(base, 'ordinary')
+    const deep = path.join(outer, 'deep')
+    repo(inner)
+    repo(deep)
+    file(inner, 'inner.ts', 'export function innerRepoName() {}')
+    file(deep, 'deep.ts', 'export function deepRepoName() {}')
+    const nested = policy([cwd, inner, outer, deep])
+    const all = await scanVocabulary(cwd, nested.client, nested.client.snapshot()!, new AbortController().signal)
+    expect(all.symbols.map((s) => s.name)).toEqual(expect.arrayContaining(['innerRepoName', 'deepRepoName']))
+  })
+
   it('never invokes grep on empty eligible operands or when policy responder changes', async () => {
     const p = policy([cwd])
     const candidates = ['src/auth.ts', 'src/odd[one].ts', '.gitignore', 'alias.ts'].map((f) => path.join(cwd, f))

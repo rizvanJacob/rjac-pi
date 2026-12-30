@@ -124,6 +124,8 @@ export async function scanVocabulary(
   const result: Vocabulary = { files: [], symbols: [], localHints: [] }
   const seen = new Set<string>()
   const counts = new Map<string, VocabularySymbol & { count: number }>()
+  // Nested scopes list the same files again; check and count each one once.
+  const listedPaths = new Set<string>()
   // Bound candidate checks even when every candidate is denied.
   let candidatesLeft = MAX_FILES
   try {
@@ -149,9 +151,10 @@ export async function scanVocabulary(
           .split('\0')
           .filter(Boolean)
         const candidates = [...new Set(listed)]
-          .filter((name) => validRelative(name) && TEXT_NAME.test(name))
+          .filter((name) => validRelative(name) && TEXT_NAME.test(name) && !listedPaths.has(path.resolve(scope, name)))
           .slice(0, candidatesLeft)
         candidatesLeft -= candidates.length
+        for (const name of candidates) listedPaths.add(path.resolve(scope, name))
         result.localHints.push(path.basename(scope))
         try {
           const branch = (await git(scope, ['rev-parse', '--abbrev-ref', 'HEAD'], abort)).trim()
