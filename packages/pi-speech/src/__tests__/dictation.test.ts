@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import { Recording, type RecordingDeps, registerDictation } from '../dictation.js'
 import { Listening } from '../listening.js'
+import type { Complete } from '../model.js'
 import type { LiveTranscription } from '../stt.js'
 import { emptyVocabulary, type VocabularyStatus } from '../vocab.js'
 
@@ -161,16 +162,24 @@ type Modal = { render(width: number): string[]; handleInput(data: string): void;
 // Tags colours so tests can assert which theme colour wraps which text.
 const theme = { fg: (colour: string, text: string) => `<${colour}>${text}</${colour}>` }
 
-function modalHarness(deps: RecordingDeps, startMic = vi.fn(deps.mic), initialEditor = 'prior draft') {
+function modalHarness(
+  deps: RecordingDeps,
+  startMic = vi.fn(deps.mic),
+  initialEditor = 'prior draft',
+  overrides: Parameters<typeof registerDictation>[1] = {},
+) {
   const events = new Map<string, (e: unknown, c: ExtensionContext) => unknown>()
   let toggle!: (ctx: ExtensionContext) => Promise<void>
+  let command!: (args: string, ctx: ExtensionContext) => Promise<void>
   const harness = { modal: undefined as unknown as Modal, vocabulary: 'scanning' as VocabularyStatus }
   const pi = {
     on: (name: string, fn: (e: unknown, c: ExtensionContext) => unknown) => events.set(name, fn),
     registerShortcut: (_key: string, opts: { handler: (ctx: ExtensionContext) => Promise<void> }) => {
       toggle = opts.handler
     },
-    registerCommand: vi.fn(),
+    registerCommand: (_name: string, opts: { handler: typeof command }) => {
+      command = opts.handler
+    },
     sendUserMessage: vi.fn(),
     getFlag: () => false,
   } as unknown as ExtensionAPI
@@ -207,9 +216,19 @@ function modalHarness(deps: RecordingDeps, startMic = vi.fn(deps.mic), initialEd
     listen: (bin, _config, hints) => deps.listen(bin, hints),
     mic: (_config, onData, onError) => startMic(onData, onError),
     complete: () => undefined,
+    ...overrides,
   })
   events.get('session_start')?.({}, ctx)
-  return { harness, events, ctx, pi, startMic, toggle: () => toggle(ctx), editor: () => editor }
+  return {
+    harness,
+    events,
+    ctx,
+    pi,
+    startMic,
+    toggle: () => toggle(ctx),
+    dictate: (args: string) => command(args, ctx),
+    editor: () => editor,
+  }
 }
 
 it('focused keyboard modal finishes into the editor and Escape restores the prior draft', async () => {
@@ -336,4 +355,66 @@ it('shows the cleaned editor text dimmed (last 3 lines) above a 12-line transcri
   expect(empty.harness.modal.render(120).slice(1)).toEqual(['Speak naturally.'])
   empty.harness.modal.handleInput('\x1b')
   await next
+})
+
+it('/dictate raw, undo and status use the last recording and live state', async () => {
+  const { deps } = fake()
+  const complete = vi.fn<Complete>(async () => JSON.stringify({ text: 'cleaned text' }))
+  const { harness, ctx, startMic, toggle, dictate, editor } = modalHarness(deps, undefined, 'prior draft', {
+    config: () => ({ config: { model: 'p/m', locale: 'en-US' }, warnings: [] }),
+    complete: () => complete,
+  })
+  await dictate('raw')
+  expect(ctx.ui.notify).toHaveBeenLastCalledWith('No recent dictation.', 'info')
+  const run = toggle()
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledOnce())
+  harness.modal.handleInput('\r')
+  await run
+  expect(editor()).toBe('cleaned text')
+  await dictate('raw')
+  expect(editor()).toBe('prior draft raw words')
+  await dictate('undo')
+  expect(editor()).toBe('prior draft')
+  harness.vocabulary = 'ready'
+  await dictate('status')
+  expect(ctx.ui.notify).toHaveBeenLastCalledWith(
+    'Native Apple speech · locale: en-US · cleanup: configured and available · vocabulary: ready',
+  )
+})
+
+it.each(['session_shutdown', 'agent_start'])('%s during a recording releases the mic and helper', async (event) => {
+  const { deps, mic, live } = fake()
+  const { harness, events, ctx, startMic, toggle } = modalHarness(deps)
+  const run = toggle()
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledOnce())
+  events.get(event)?.({}, ctx)
+  await run
+  expect(mic.stop).toHaveBeenCalled()
+  expect(live.cancel).toHaveBeenCalled()
+  // The modal is closed; a later key does nothing.
+  harness.modal.handleInput('\r')
+  expect(live.end).not.toHaveBeenCalled()
+})
+
+it('Esc during cleanup aborts the model request and restores the old editor text', async () => {
+  const { deps } = fake()
+  let signal!: AbortSignal
+  const complete = vi.fn<Complete>(
+    (_system, _user, s) =>
+      new Promise(() => {
+        signal = s
+      }),
+  )
+  const { harness, startMic, toggle, editor } = modalHarness(deps, undefined, 'prior draft', {
+    config: () => ({ config: { model: 'p/m' }, warnings: [] }),
+    complete: () => complete,
+  })
+  const run = toggle()
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledOnce())
+  harness.modal.handleInput('\r')
+  await vi.waitFor(() => expect(complete).toHaveBeenCalledOnce())
+  harness.modal.handleInput('\x1b')
+  await run
+  expect(signal.aborted).toBe(true)
+  expect(editor()).toBe('prior draft')
 })
