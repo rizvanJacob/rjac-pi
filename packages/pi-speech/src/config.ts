@@ -8,13 +8,19 @@ export const SETTINGS_KEY = 'speech'
 export interface PiSpeechSettings {
   locale?: string
   model?: string | null
+  thinking?: ThinkingSetting
   ffmpeg?: string
   microphone?: string
 }
 
+// Mirrors MODEL_THINKING_LEVELS in @earendil-works/pi-ai, which isn't a dependency of this package.
+export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+export type ThinkingSetting = (typeof THINKING_LEVELS)[number]
+
 export interface SpeechConfig {
   locale?: string
   model?: string
+  thinking?: ThinkingSetting
   ffmpeg?: string
   microphone?: string
 }
@@ -44,6 +50,10 @@ export function parseConfig(value: unknown): LoadedConfig {
   if (raw.model !== undefined && raw.model !== null) {
     if (modelKey(raw.model) && typeof raw.model === 'string') config.model = raw.model
     else warnings.push('Invalid cleanup model; cleanup disabled.')
+  }
+  if (raw.thinking !== undefined) {
+    if (THINKING_LEVELS.includes(raw.thinking as ThinkingSetting)) config.thinking = raw.thinking as ThinkingSetting
+    else warnings.push('Invalid cleanup thinking level; using off.')
   }
   if (raw.locale !== undefined) {
     if (typeof raw.locale === 'string' && /^[A-Za-z0-9-]{2,64}$/.test(raw.locale)) config.locale = raw.locale

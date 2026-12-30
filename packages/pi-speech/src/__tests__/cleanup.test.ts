@@ -59,6 +59,24 @@ describe('strict model and minimal cleanup', () => {
     expect(call[1].messages).toHaveLength(1)
     expect(call[1].tools).toBeUndefined()
   })
+  it('thinking: off (default) sends no reasoning; other levels pass through', async () => {
+    for (const [thinking, expected] of [
+      [undefined, undefined],
+      ['off', undefined],
+      ['low', 'low'],
+    ] as const) {
+      const { ctx, streamSimple } = context()
+      await strictComplete(ctx, 'configured/org/small', thinking)!('system', 'user', signal())
+      const options = (streamSimple.mock.calls[0] as unknown as [unknown, unknown, Record<string, unknown>])[2]
+      expect(options.reasoning).toBe(expected)
+      expect('reasoning' in options).toBe(expected !== undefined)
+    }
+    expect(parseConfig({ thinking: 'medium' })).toEqual({ config: { thinking: 'medium' }, warnings: [] })
+    expect(parseConfig({ thinking: 'turbo' })).toEqual({
+      config: {},
+      warnings: ['Invalid cleanup thinking level; using off.'],
+    })
+  })
   it('no fallback on unavailable model, malformed output, errors or timeout', async () => {
     const { ctx, streamSimple } = context()
     const before = 'existing text'

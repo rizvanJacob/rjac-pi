@@ -1,6 +1,6 @@
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent'
 
-import { modelKey } from './config.js'
+import { modelKey, type ThinkingSetting } from './config.js'
 
 export type Complete = (system: string, user: string, signal: AbortSignal) => Promise<string>
 
@@ -22,7 +22,11 @@ export function resolveCleanupModel(
   }
 }
 
-export function strictComplete(ctx: ExtensionContext, configured?: string): Complete | undefined {
+export function strictComplete(
+  ctx: ExtensionContext,
+  configured?: string,
+  thinking: ThinkingSetting = 'off',
+): Complete | undefined {
   if (!configured || !resolveCleanupModel(ctx, configured)) return undefined
   return async (system, user, signal) => {
     signal.throwIfAborted()
@@ -34,7 +38,13 @@ export function strictComplete(ctx: ExtensionContext, configured?: string): Comp
         systemPrompt: system,
         messages: [{ role: 'user', content: [{ type: 'text', text: user }], timestamp: Date.now() }],
       },
-      { reasoning: 'minimal', maxTokens: 2000, signal, cacheRetention: 'none' },
+      {
+        // `off` sends no reasoning option at all.
+        ...(thinking === 'off' ? {} : { reasoning: thinking }),
+        maxTokens: 2000,
+        signal,
+        cacheRetention: 'none',
+      },
     )
     const message = await stream.result()
     signal.throwIfAborted()

@@ -9,7 +9,7 @@ import {
   wrapTextWithAnsi,
 } from '@earendil-works/pi-tui'
 
-import { type LoadedConfig, loadSettings, type SpeechConfig, speechDir } from './config.js'
+import { type LoadedConfig, loadSettings, type SpeechConfig, speechDir, type ThinkingSetting } from './config.js'
 import type { DebugSource } from './debug.js'
 import { cleanTranscript, combine } from './distill.js'
 import { Listening } from './listening.js'
@@ -172,7 +172,7 @@ interface RuntimeDeps {
   prepare(config: SpeechConfig, signal: AbortSignal): Promise<string>
   listen(bin: string, config: SpeechConfig, hints: string[]): Listening
   mic(config: SpeechConfig, onData: (pcm: Buffer) => void, onError: (message: string) => void): Mic
-  complete(ctx: ExtensionContext, configured?: string): Complete | undefined
+  complete(ctx: ExtensionContext, configured?: string, thinking?: ThinkingSetting): Complete | undefined
   supported(): boolean
 }
 
@@ -273,7 +273,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
           },
           listen: (bin, hints) => deps.listen(bin, config, hints),
           mic: (onData, onError) => deps.mic(config, onData, onError),
-          complete: () => deps.complete(ctx, config.model),
+          complete: () => deps.complete(ctx, config.model, config.thinking),
           configured: !!config.model,
           onUpdate: () => tui.requestRender(),
           done: (value, message) => {
