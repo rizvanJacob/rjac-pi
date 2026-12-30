@@ -10,6 +10,7 @@ import {
 } from '@earendil-works/pi-tui'
 
 import { loadConfig, type SpeechConfig, speechDir } from './config.js'
+import type { DebugSource } from './debug.js'
 import { cleanTranscript, combine } from './distill.js'
 import { Listening } from './listening.js'
 import { recognizerHints } from './matching.js'
@@ -186,7 +187,7 @@ const defaultDeps: RuntimeDeps = {
 }
 
 /** Modal with its own keyboard focus; never wraps UI methods or receives unrelated dialog keystrokes. */
-export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDeps> = {}): void {
+export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDeps> = {}): DebugSource {
   const deps = { ...defaultDeps, ...overrides }
   let cache: ReturnType<RuntimeDeps['cache']> | undefined
   let recording: Recording | undefined
@@ -383,4 +384,5 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
       ctx.ui.notify('Usage: /dictate [raw|undo|status]', 'info')
     },
   })
+  return { vocabulary: () => cache?.warm(), status: vocabularyStatus, last: () => last }
 }
