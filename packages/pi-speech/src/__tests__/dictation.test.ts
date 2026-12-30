@@ -125,12 +125,14 @@ describe('native dictation state', () => {
   })
 })
 
-it('focused keyboard modal finishes into the editor and Escape restores the prior draft', async () => {
-  const { deps } = fake()
-  const startMic = vi.fn(deps.mic)
+type Modal = { render(width: number): string[]; handleInput(data: string): void; dispose(): void }
+// Tags colours so tests can assert which theme colour wraps which text.
+const theme = { fg: (colour: string, text: string) => `<${colour}>${text}</${colour}>` }
+
+function modalHarness(deps: RecordingDeps, startMic = vi.fn(deps.mic)) {
   const events = new Map<string, (e: unknown, c: ExtensionContext) => unknown>()
   let toggle!: (ctx: ExtensionContext) => Promise<void>
-  let modal!: { handleInput(data: string): void; dispose(): void }
+  const harness = { modal: undefined as unknown as Modal }
   const pi = {
     on: (name: string, fn: (e: unknown, c: ExtensionContext) => unknown) => events.set(name, fn),
     registerShortcut: (_key: string, opts: { handler: (ctx: ExtensionContext) => Promise<void> }) => {
@@ -154,11 +156,9 @@ it('focused keyboard modal finishes into the editor and Escape restores the prio
       },
       setStatus: vi.fn(),
       notify: vi.fn(),
-      custom: (
-        factory: (tui: unknown, theme: unknown, keys: unknown, done: (value: unknown) => void) => typeof modal,
-      ) =>
+      custom: (factory: (tui: unknown, theme: unknown, keys: unknown, done: (value: unknown) => void) => Modal) =>
         new Promise((resolve) => {
-          modal = factory({ requestRender: vi.fn() }, undefined, undefined, (value) => resolve(value))
+          harness.modal = factory({ requestRender: vi.fn() }, theme, undefined, (value) => resolve(value))
         }),
     },
   } as unknown as ExtensionContext
@@ -172,17 +172,52 @@ it('focused keyboard modal finishes into the editor and Escape restores the prio
     complete: () => undefined,
   })
   events.get('session_start')?.({}, ctx)
-  const first = toggle(ctx)
+  return { harness, events, ctx, pi, startMic, toggle: () => toggle(ctx), editor: () => editor }
+}
+
+it('focused keyboard modal finishes into the editor and Escape restores the prior draft', async () => {
+  const { deps } = fake()
+  const { harness, events, ctx, pi, startMic, toggle, editor } = modalHarness(deps)
+  const first = toggle()
   await vi.waitFor(() => expect(startMic).toHaveBeenCalledOnce())
   await Promise.resolve()
-  modal.handleInput('\r')
+  harness.modal.handleInput('\r')
   await first
-  expect(editor).toBe('prior draft raw words')
+  expect(editor()).toBe('prior draft raw words')
   expect(pi.sendUserMessage).not.toHaveBeenCalled()
-  const second = toggle(ctx)
-  modal.handleInput('\x1b')
+  const second = toggle()
+  harness.modal.handleInput('\x1b')
   await second
-  expect(editor).toBe('prior draft raw words')
+  expect(editor()).toBe('prior draft raw words')
   expect(pi.sendUserMessage).not.toHaveBeenCalled()
   events.get('session_shutdown')?.({}, ctx)
+  expect(ctx.ui.setStatus).not.toHaveBeenCalled()
+})
+
+it('state line shows the coloured indicator, muted word and muted help hint', async () => {
+  const { deps, live } = fake()
+  let release!: (bin: string) => void
+  deps.prepare = () =>
+    new Promise((resolve) => {
+      release = resolve
+    })
+  let end!: (raw: string) => void
+  live.end = () =>
+    new Promise((resolve) => {
+      end = resolve
+    })
+  const { harness, ctx, startMic, toggle } = modalHarness(deps)
+  const run = toggle()
+  await vi.waitFor(() => expect(harness.modal).toBeDefined())
+  const top = () => harness.modal.render(120)[0]
+  expect(top()).toMatch(/^<warning>●<\/warning> <muted>Starting<\/muted> +<muted>\? help<\/muted>$/)
+  release('/bin/helper')
+  await vi.waitFor(() => expect(startMic).toHaveBeenCalledOnce())
+  expect(top()).toMatch(/^<error>●<\/error> <muted>Listening<\/muted> +<muted>\? help<\/muted>$/)
+  harness.modal.handleInput('\r')
+  expect(top()).toMatch(/^<warning>●<\/warning> <muted>Finishing<\/muted> +<muted>\? help<\/muted>$/)
+  expect(harness.modal.render(50)[0]).not.toContain('help')
+  end('words')
+  await run
+  expect(ctx.ui.setStatus).not.toHaveBeenCalled()
 })

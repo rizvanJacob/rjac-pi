@@ -1,6 +1,12 @@
 /* eslint-disable no-control-regex -- Reject unsafe terminal and path control characters explicitly. */
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent'
-import { matchesKey, stripTerminalSequences, wrapTextWithAnsi } from '@earendil-works/pi-tui'
+import {
+  matchesKey,
+  stripTerminalSequences,
+  truncateToWidth,
+  visibleWidth,
+  wrapTextWithAnsi,
+} from '@earendil-works/pi-tui'
 
 import { loadConfig, type SpeechConfig, speechDir } from './config.js'
 import { cleanTranscript, combine } from './distill.js'
@@ -12,7 +18,12 @@ import { createPolicyClient } from './speech-policy.js'
 import { prepareApple, startAppleStream } from './stt.js'
 import { emptyVocabulary, type Vocabulary, VocabularyCache } from './vocab.js'
 
-const STATUS = 'pi-speech'
+const STATE_LABEL = {
+  preparing: ['Starting', 'warning'],
+  listening: ['Listening', 'error'],
+  finishing: ['Finishing', 'warning'],
+  done: ['Finishing', 'warning'],
+} as const
 const RECORD_LIMIT = 10 * 60_000
 const FINISH_TIMEOUT = 30_000
 
@@ -194,7 +205,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
     cache = deps.cache(pi, ctx.cwd)
     void cache.warm()
   })
-  pi.on('session_shutdown', (_event, ctx) => {
+  pi.on('session_shutdown', () => {
     sessionEpoch++
     recording?.cancel()
     recording = undefined
@@ -202,7 +213,6 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
     cache?.dispose()
     cache = undefined
     last = undefined
-    if (ctx.hasUI) ctx.ui.setStatus(STATUS, undefined)
   })
   pi.on('agent_start', () => {
     recording?.cancel()
@@ -231,8 +241,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
     opening = true
     let error: string | undefined
     try {
-      ctx.ui.setStatus(STATUS, 'Dictation · preparing')
-      const result = await ctx.ui.custom<RecordingResult | undefined>((tui, _theme, _keys, done) => {
+      const result = await ctx.ui.custom<RecordingResult | undefined>((tui, theme, _keys, done) => {
         const current = new Recording(before, {
           vocabulary: () => cache?.get() ?? Promise.resolve(emptyVocabulary()),
           prepare: (signal) => deps.prepare(config, signal),
@@ -240,10 +249,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
           mic: (onData, onError) => deps.mic(config, onData, onError),
           complete: () => deps.complete(ctx, config.model),
           configured: !!config.model,
-          onUpdate: () => {
-            ctx.ui.setStatus(STATUS, `Dictation · ${current.state}`)
-            tui.requestRender()
-          },
+          onUpdate: () => tui.requestRender(),
           done: (value, message) => {
             error = message
             done(value)
@@ -252,16 +258,15 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
         recording = current
         const modal = {
           render(width: number): string[] {
-            const title =
-              current.state === 'preparing'
-                ? 'Preparing native speech…'
-                : current.state === 'finishing'
-                  ? 'Finishing dictation…'
-                  : 'Listening…'
+            const [word, colour] = STATE_LABEL[current.state]
+            const state = `${theme.fg(colour, '●')} ${theme.fg('muted', word)}`
+            const help = theme.fg('muted', '? help')
+            const gap = width - visibleWidth(state) - visibleWidth(help)
+            const title = gap >= 1 ? state + ' '.repeat(gap) + help : truncateToWidth(state, width)
             const caption = `Locale: ${config.locale ?? 'system'} · vocabulary: ${current.restricted ? 'restricted or unavailable' : 'ready'}`
             const transcript = stripTerminalSequences(current.partial).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '')
             return [
-              ...wrapTextWithAnsi(title, width),
+              title,
               ...wrapTextWithAnsi(caption, width),
               '',
               ...wrapTextWithAnsi(transcript || 'Speak naturally.', width).slice(-12),
@@ -308,7 +313,6 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
       if (epoch === sessionEpoch) {
         opening = false
         recording = undefined
-        ctx.ui.setStatus(STATUS, undefined)
       }
     }
   }
