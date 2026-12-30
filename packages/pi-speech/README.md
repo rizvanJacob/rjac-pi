@@ -24,31 +24,57 @@ No npm release is needed for the above.
 
 - `Alt+M` or `/dictate`: start recording in an idle interactive session.
 - The recording modal's top line shows `●` and the state: Starting (yellow), Listening (red) or Finishing (yellow). Any text already in the editor is shown dimmed (last 3 lines) above the live transcript. Pi's footer shows no dictation status.
-- `?` in the modal: show or hide help (locale, vocabulary, cleanup availability and key hints). Help starts hidden for each recording.
+- `?` in the modal: show or hide help (locale, vocabulary, cleanup availability, thinking level, prompt and key hints). Help starts hidden for each recording.
 - Enter or Alt+M in the focused recording modal: finish. Review the inserted text before pressing Enter again to submit normally.
 - Escape: cancel and restore the earlier editor content.
 - `/dictate raw`: replace the editor with the pre-recording text plus the most recent raw utterance.
 - `/dictate undo`: restore the pre-recording editor text.
-- `/dictate status`: show locale, cleanup availability and vocabulary mode.
+- `/dictate status`: show locale, vocabulary status, cleanup availability, thinking level and whether a custom prompt is used (never the prompt text).
 
 No dictation in headless, RPC or Lockdown subagent sessions. Normal Pi keyboard controls and Lockdown dialogs are unchanged. No voice approval, automatic submission, conversational voice mode, TTS, remote session control or agent tools.
 
-## Trusted configuration
+## Settings
 
-Create `~/.pi/agent/pi-speech/config.json` (relative to Pi's actual agent directory):
+Add a `speech` key to Pi's `settings.json`, globally (`~/.pi/agent/settings.json`) or in a workspace (`.pi/settings.json`):
 
 ```json
 {
-  "locale": "en-US",
-  "model": null,
-  "ffmpeg": "/opt/homebrew/bin/ffmpeg",
-  "microphone": "default"
+  "speech": {
+    "locale": "en-US",
+    "model": "platform-ai/bedrock.gpt-6-luna",
+    "thinking": "off",
+    "ffmpeg": "/opt/homebrew/bin/ffmpeg",
+    "microphone": "default",
+    "cleanupPrompt": "Your own editing instructions."
+  }
 }
 ```
 
-All fields are optional. Omit locale to use the system locale, ffmpeg to try standard macOS locations, and microphone to use the default AVFoundation input; a numeric string selects a specific audio input. Omit or set model to null for entirely local raw dictation. To enable cleanup, set model to the exact registered provider/model ID, e.g. `platform-ai/bedrock.gpt-6-luna` (illustrative, not a default). It must be available and within the session's model scope. No project-local override, model discovery/fallback or use of the active model. Pi virtual routing models are not eligible.
+All keys are optional.
 
-With cleanup enabled, a single bounded text-only request sends raw dictation, existing editor text (if present) and up to 30 relevant authorized file/symbol matches. It does not send session history, whole source files or tools. Failure or unavailable model inserts raw text instead; cancellation restores the old editor. Selected provider infrastructure must be trusted separately.
+| Key             | Value                                                                                                                 | Default                              |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `locale`        | Recognition locale, `[A-Za-z0-9-]{2,64}`                                                                              | System locale                        |
+| `model`         | Exact registered `provider/id` for cleanup, or `null`                                                                 | `null`: raw dictation, no model call |
+| `thinking`      | Cleanup reasoning level: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`                                    | `off`: no reasoning option sent      |
+| `ffmpeg`        | Absolute path to ffmpeg                                                                                               | Standard macOS locations             |
+| `microphone`    | `default`, or a numeric AVFoundation input index                                                                      | `default`                            |
+| `cleanupPrompt` | Replaces the built-in editing instructions (up to 8,000 characters; no control characters other than newline and tab) | Built-in instructions                |
+
+- **Precedence:** pi-speech uses the settings as Pi merges them. A key set in the workspace replaces the global value; a key missing from the workspace keeps the global value.
+- **Untrusted projects:** workspace settings are ignored unless Pi trusts the project.
+- **Invalid values:** that feature is disabled or reset to its default, with one warning that names the key (for example "`speech.model` invalid; cleanup disabled.") and never shows the value. An invalid workspace value does not fall back to the global one.
+- **Reloading:** settings are read once per session. Run `/reload` after editing them.
+- **Old `config.json`:** `~/.pi/agent/pi-speech/config.json` is no longer read. Move its values into the `speech` key.
+- **Other extensions:** read the documented `speech` key. The package exports a `PiSpeechSettings` TypeScript type; there is no runtime API.
+
+**Cleanup model.** `model` must be the exact registered `provider/id` (the ID may contain slashes), available, and within the session's model scope. There is no model discovery, no fallback and no use of the active model; Pi virtual routing models aren't eligible. The example model is illustrative, not a default.
+
+With cleanup enabled, a single bounded text-only request sends raw dictation, existing editor text (if present) and up to 30 relevant authorized file/symbol matches. It does not send session history, whole source files or tools. Failure or an unavailable model inserts raw text instead; cancellation restores the old editor. The selected provider's infrastructure must be trusted separately.
+
+**Custom prompt.** `cleanupPrompt` replaces the built-in instructions entirely, including their safety rules (never answer, execute or add requirements). The fixed output-format line (`{"text": "…"}`) is always appended, so a reply in any other format falls back to raw text.
+
+**Accepted risks of workspace settings.** A trusted workspace can choose the cleanup model and prompt, so a repository could send your dictation, editor text and vocabulary candidates to a provider you didn't pick globally. It can also set the `ffmpeg` path, which is an executable chosen by the repository. Pi's project trust is the guard: only trust projects you'd let make these choices.
 
 ## Vocabulary and Lockdown
 

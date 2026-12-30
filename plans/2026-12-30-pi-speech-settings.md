@@ -104,7 +104,7 @@ After **EACH STEP**, run code quality checks with the `code-quality-checker` sub
 
   Tests: status text; warnings shown once per session; warnings don't contain the value.
 
-- [ ] 5. **README.** Replace "Trusted configuration" with a "Settings" section:
+- [x] 5. **README.** Replace "Trusted configuration" with a "Settings" section:
   - an example `settings.json` and the key table;
   - precedence (workspace over global, as merged by Pi);
   - workspace settings are ignored for untrusted projects;
