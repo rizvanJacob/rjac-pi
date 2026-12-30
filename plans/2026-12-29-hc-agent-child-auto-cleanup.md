@@ -104,7 +104,8 @@ No changes to `schema.ts`.
   - 4: a child `blocked` on a lockdown prompt is kept. `hc send --force` cannot answer a lockdown menu (it needs keys), which is intended: the parent must not answer permission prompts. The person answers or `/quit`s.
   - 5: an `error` child is kept with its screen; deliberate `kill` + `rm` ends it. A `rm` straight after `kill` can fail with `live` (kill not finished yet).
   - 7: after a reload an idle child is outside the sweep and kept; deliberate `kill` + `rm` still works via `parent`.
-  - Follow-ups found: single-mode `hc_agent` failure text drops the child's screen and address; the sweep's immediate `rm` after `kill` can race and leave a finished record.
+  - Follow-ups, fixed: single-mode `hc_agent` failure text now includes the child's screen and address (`0c79da7`); the sweep waits for a killed child to exit before `rm` (`4b612f7`).
+  - Herdr closes the child's tab on `kill` + `rm` (confirmed by the user). Unit tests: 70 passed in `pi-herdr-tools`.
 
 ## Verification
 
