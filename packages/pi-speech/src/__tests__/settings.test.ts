@@ -50,6 +50,6 @@ describe('pi-speech settings', () => {
     state.merged = { speech: { model: 'no-provider', locale: 'en-US' } }
     const loaded = loadSettings('/repo', true)
     expect(loaded.config).toEqual({ locale: 'en-US' })
-    expect(loaded.warnings).toEqual(['Invalid cleanup model; cleanup disabled.'])
+    expect(loaded.warnings).toEqual(['`speech.model` invalid; cleanup disabled.'])
   })
 })

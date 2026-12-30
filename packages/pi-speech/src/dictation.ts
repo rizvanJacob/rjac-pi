@@ -243,6 +243,15 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
       return CLEANUP_STATE.unavailable
     }
   }
+  // Shared by the help panel and `/dictate status`. Never includes the prompt text.
+  const statusLine = (config: SpeechConfig, cleanup: string) =>
+    [
+      `Locale: ${config.locale ?? 'system'}`,
+      `vocabulary: ${vocabularyStatus()}`,
+      `cleanup: ${cleanup}`,
+      `thinking: ${config.thinking ?? 'off'}`,
+      `prompt: ${config.cleanupPrompt ? 'custom' : 'default'}`,
+    ].join(' · ')
 
   const toggle = async (ctx: ExtensionContext) => {
     if (recording) {
@@ -297,10 +306,9 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
             const title = help && gap >= 1 ? state + ' '.repeat(gap) + help : truncateToWidth(state, width)
             const transcript = clean(current.partial)
             const helpPanel = showHelp
-              ? [
-                  `Locale: ${config.locale ?? 'system'} · vocabulary: ${vocabularyStatus()} · cleanup: ${cleanup}`,
-                  KEY_HINTS.join(' · '),
-                ].flatMap((line) => wrapTextWithAnsi(theme.fg('muted', line), width))
+              ? [statusLine(config, cleanup), KEY_HINTS.join(' · ')].flatMap((line) =>
+                  wrapTextWithAnsi(theme.fg('muted', line), width),
+                )
               : []
             const editorLines = editorText
               ? wrapTextWithAnsi(editorText, width)
@@ -372,9 +380,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
       }
       if (command === 'status') {
         const { config } = settings
-        ctx.ui.notify(
-          `Native Apple speech · locale: ${config.locale ?? 'system'} · cleanup: ${cleanupState(ctx, config)} · vocabulary: ${vocabularyStatus()}`,
-        )
+        ctx.ui.notify(`Native Apple speech · ${statusLine(config, cleanupState(ctx, config))}`)
         return
       }
       if (!ctx.isIdle() || recording) {

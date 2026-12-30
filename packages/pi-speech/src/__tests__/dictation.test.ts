@@ -233,7 +233,7 @@ function modalHarness(
 
 it('loads settings once per session, warns once, and reloads on the next session', async () => {
   const { deps } = fake()
-  const config = vi.fn(() => ({ config: {}, warnings: ['Invalid cleanup model; cleanup disabled.'] }))
+  const config = vi.fn(() => ({ config: {}, warnings: ['`speech.model` invalid; cleanup disabled.'] }))
   const { harness, events, ctx, startMic, toggle, dictate } = modalHarness(deps, undefined, 'prior draft', { config })
   expect(config).toHaveBeenCalledTimes(1)
   for (let i = 1; i <= 2; i++) {
@@ -245,7 +245,7 @@ it('loads settings once per session, warns once, and reloads on the next session
   await dictate('status')
   expect(config).toHaveBeenCalledTimes(1)
   const warned = () =>
-    vi.mocked(ctx.ui.notify).mock.calls.filter(([message]) => message === 'Invalid cleanup model; cleanup disabled.')
+    vi.mocked(ctx.ui.notify).mock.calls.filter(([message]) => message === '`speech.model` invalid; cleanup disabled.')
   expect(warned()).toHaveLength(1)
   events.get('session_shutdown')?.({}, ctx)
   events.get('session_start')?.({}, ctx)
@@ -311,6 +311,7 @@ it('? toggles the help panel, which resets per recording and leaves Enter/Esc wo
   expect(helpShown()).toBe(true)
   expect(harness.modal.render(120)[0]).not.toContain('? help')
   expect(harness.modal.render(120).join('\n')).toContain('cleanup: disabled')
+  expect(harness.modal.render(120).join('\n')).toContain('thinking: off · prompt: default')
   // Help reads the live cache status, so it moves from scanning to ready while open.
   expect(harness.modal.render(120).join('\n')).toContain('vocabulary: scanning')
   harness.vocabulary = 'ready'
@@ -383,7 +384,10 @@ it('/dictate raw, undo and status use the last recording and live state', async 
   const { deps } = fake()
   const complete = vi.fn<Complete>(async () => JSON.stringify({ text: 'cleaned text' }))
   const { harness, ctx, startMic, toggle, dictate, editor } = modalHarness(deps, undefined, 'prior draft', {
-    config: () => ({ config: { model: 'p/m', locale: 'en-US' }, warnings: [] }),
+    config: () => ({
+      config: { model: 'p/m', locale: 'en-US', thinking: 'low', cleanupPrompt: 'Secret instructions.' },
+      warnings: [],
+    }),
     complete: () => complete,
   })
   await dictate('raw')
@@ -400,8 +404,9 @@ it('/dictate raw, undo and status use the last recording and live state', async 
   harness.vocabulary = 'ready'
   await dictate('status')
   expect(ctx.ui.notify).toHaveBeenLastCalledWith(
-    'Native Apple speech · locale: en-US · cleanup: configured and available · vocabulary: ready',
+    'Native Apple speech · Locale: en-US · vocabulary: ready · cleanup: configured and available · thinking: low · prompt: custom',
   )
+  expect(vi.mocked(ctx.ui.notify).mock.calls.flat().join('\n')).not.toContain('Secret instructions')
 })
 
 it.each(['session_shutdown', 'agent_start'])('%s during a recording releases the mic and helper', async (event) => {

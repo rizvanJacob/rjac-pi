@@ -47,15 +47,15 @@ export function parseConfig(value: unknown): LoadedConfig {
   const config: SpeechConfig = {}
   const warnings: string[] = []
   if (typeof value !== 'object' || value === null || Array.isArray(value))
-    return { config, warnings: ['Invalid pi-speech config; using raw dictation and default settings.'] }
+    return { config, warnings: ['Invalid `speech` settings; using defaults.'] }
   const raw = value as Record<string, unknown>
   if (raw.model !== undefined && raw.model !== null) {
     if (modelKey(raw.model) && typeof raw.model === 'string') config.model = raw.model
-    else warnings.push('Invalid cleanup model; cleanup disabled.')
+    else warnings.push('`speech.model` invalid; cleanup disabled.')
   }
   if (raw.thinking !== undefined) {
     if (THINKING_LEVELS.includes(raw.thinking as ThinkingSetting)) config.thinking = raw.thinking as ThinkingSetting
-    else warnings.push('Invalid cleanup thinking level; using off.')
+    else warnings.push('`speech.thinking` invalid; using off.')
   }
   if (raw.cleanupPrompt !== undefined) {
     const prompt = raw.cleanupPrompt
@@ -63,21 +63,21 @@ export function parseConfig(value: unknown): LoadedConfig {
     const unsafe = /[\x00-\x08\x0b-\x1f\x7f]/
     if (typeof prompt === 'string' && prompt.trim() && prompt.length <= 8000 && !unsafe.test(prompt))
       config.cleanupPrompt = prompt
-    else warnings.push('Invalid cleanup prompt; using the built-in prompt.')
+    else warnings.push('`speech.cleanupPrompt` invalid; using the built-in prompt.')
   }
   if (raw.locale !== undefined) {
     if (typeof raw.locale === 'string' && /^[A-Za-z0-9-]{2,64}$/.test(raw.locale)) config.locale = raw.locale
-    else warnings.push('Invalid recognition locale; using system locale.')
+    else warnings.push('`speech.locale` invalid; using the system locale.')
   }
   if (raw.ffmpeg !== undefined) {
     if (typeof raw.ffmpeg === 'string' && path.isAbsolute(raw.ffmpeg) && !raw.ffmpeg.includes('\0'))
       config.ffmpeg = raw.ffmpeg
-    else warnings.push('Invalid ffmpeg path; using the standard macOS locations.')
+    else warnings.push('`speech.ffmpeg` invalid; using the standard macOS locations.')
   }
   if (raw.microphone !== undefined) {
     if (typeof raw.microphone === 'string' && /^(?:default|[0-9]{1,3})$/.test(raw.microphone))
       config.microphone = raw.microphone
-    else warnings.push('Invalid microphone selector; using default input.')
+    else warnings.push('`speech.microphone` invalid; using the default input.')
   }
   return { config, warnings }
 }
@@ -89,7 +89,7 @@ export function loadSettings(cwd: string, projectTrusted: boolean, agentDir = ge
     const settings = SettingsManager.create(cwd, agentDir, { projectTrusted }).getSettings() as Record<string, unknown>
     value = settings[SETTINGS_KEY]
   } catch {
-    return { config: {}, warnings: ['Unable to load pi-speech settings; using defaults.'] }
+    return { config: {}, warnings: ['Unable to load `speech` settings; using defaults.'] }
   }
   return value === undefined ? { config: {}, warnings: [] } : parseConfig(value)
 }

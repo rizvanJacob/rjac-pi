@@ -98,7 +98,7 @@ After **EACH STEP**, run code quality checks with the `code-quality-checker` sub
   - a custom prompt replaces the instructions and is followed by the unchanged format line;
   - too long, or with control characters: warning plus the built-in instructions;
   - malformed output with a custom prompt still falls back to raw.
-- [ ] 4. **Status and warnings.**
+- [x] 4. **Status and warnings.**
   - `/dictate status` and the help panel keep their current fields, and add `thinking` and `prompt: default | custom`. Never print the prompt text.
   - Warnings name the key (e.g. "`speech.model` invalid; cleanup disabled") without echoing the value. Show them once, when settings load at session start, not on every recording.
 

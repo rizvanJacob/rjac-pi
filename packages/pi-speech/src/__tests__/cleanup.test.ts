@@ -74,7 +74,7 @@ describe('strict model and minimal cleanup', () => {
     expect(parseConfig({ thinking: 'medium' })).toEqual({ config: { thinking: 'medium' }, warnings: [] })
     expect(parseConfig({ thinking: 'turbo' })).toEqual({
       config: {},
-      warnings: ['Invalid cleanup thinking level; using off.'],
+      warnings: ['`speech.thinking` invalid; using off.'],
     })
   })
   it('cleanupPrompt replaces only the instructions; the output format and raw fallback stay', async () => {
@@ -122,7 +122,7 @@ Output exactly one JSON object {"text":"the edited prompt"} with no markdown fen
     for (const bad of ['x'.repeat(8001), 'bell\x07', '   ', 42]) {
       expect(parseConfig({ cleanupPrompt: bad })).toEqual({
         config: {},
-        warnings: ['Invalid cleanup prompt; using the built-in prompt.'],
+        warnings: ['`speech.cleanupPrompt` invalid; using the built-in prompt.'],
       })
     }
   })
@@ -180,5 +180,21 @@ Output exactly one JSON object {"text":"the edited prompt"} with no markdown fen
     expect(
       parseConfig({ model: 'provider/org/model', locale: 'en-US', ffmpeg: '/opt/homebrew/bin/ffmpeg' }).config.model,
     ).toBe('provider/org/model')
+  })
+  it('warnings name the key but never echo its value', () => {
+    const values = {
+      model: 'secret-model',
+      thinking: 'secret-level',
+      cleanupPrompt: 'secret\x07prompt',
+      locale: 'secret locale!',
+      ffmpeg: 'secret/ffmpeg',
+      microphone: 'secret-mic',
+    }
+    const { config, warnings } = parseConfig(values)
+    expect(config).toEqual({})
+    expect(warnings).toEqual(
+      Object.keys(values).map((key): unknown => expect.stringContaining(`\`speech.${key}\` invalid`)),
+    )
+    for (const warning of warnings) expect(warning).not.toContain('secret')
   })
 })
