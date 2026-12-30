@@ -23,6 +23,8 @@ No npm release is needed for the above.
 ## Dictation
 
 - `Alt+M` or `/dictate`: start recording in an idle interactive session.
+- The recording modal's top line shows `●` and the state: Starting (yellow), Listening (red) or Finishing (yellow). Any text already in the editor is shown dimmed (last 3 lines) above the live transcript. Pi's footer shows no dictation status.
+- `?` in the modal: show or hide help (locale, vocabulary, cleanup availability and key hints). Help starts hidden for each recording.
 - Enter or Alt+M in the focused recording modal: finish. Review the inserted text before pressing Enter again to submit normally.
 - Escape: cancel and restore the earlier editor content.
 - `/dictate raw`: replace the editor with the pre-recording text plus the most recent raw utterance.
