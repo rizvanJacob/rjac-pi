@@ -96,7 +96,15 @@ No changes to `schema.ts`.
   - deliberate `kill`;
   - `/quit` for people;
   - known misses: Escape or steering inside a parent run; a reload keeps every existing child.
-- [ ] 8. **Handover to the user**: reload the session, then run the live checks below.
+- [x] 8. **Handover to the user**: reload the session, then run the live checks below.
+
+  Live results (2026-12-29): checks 1-7 passed.
+  - 1, 2, 6: untouched child plus two follow-ups was safe-killed at settle (confirms the +1 per follow-up).
+  - 3: a person's prompt mid-run kept the child; `/quit` then `rm` cleared it.
+  - 4: a child `blocked` on a lockdown prompt is kept. `hc send --force` cannot answer a lockdown menu (it needs keys), which is intended: the parent must not answer permission prompts. The person answers or `/quit`s.
+  - 5: an `error` child is kept with its screen; deliberate `kill` + `rm` ends it. A `rm` straight after `kill` can fail with `live` (kill not finished yet).
+  - 7: after a reload an idle child is outside the sweep and kept; deliberate `kill` + `rm` still works via `parent`.
+  - Follow-ups found: single-mode `hc_agent` failure text drops the child's screen and address; the sweep's immediate `rm` after `kill` can race and leave a finished record.
 
 ## Verification
 
