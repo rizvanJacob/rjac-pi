@@ -8,6 +8,7 @@ import {
   visibleWidth,
   wrapTextWithAnsi,
 } from '@earendil-works/pi-tui'
+import { createClient } from '@repo/lockdown-bus'
 
 import { type LoadedConfig, loadSettings, type SpeechConfig, speechDir, type ThinkingSetting } from './config.js'
 import type { DebugSource } from './debug.js'
@@ -15,7 +16,6 @@ import { cleanTranscript, combine } from './distill.js'
 import { Listening } from './listening.js'
 import { type Mic, MIC_RATE, startMic } from './mic.js'
 import { type Complete, strictComplete } from './model.js'
-import { createPolicyClient } from './speech-policy.js'
 import { prepareApple, startAppleStream } from './stt.js'
 import { emptyVocabulary, type Vocabulary, VocabularyCache, type VocabularyStatus } from './vocab.js'
 
@@ -178,7 +178,7 @@ interface RuntimeDeps {
 }
 
 const defaultDeps: RuntimeDeps = {
-  cache: (pi, cwd) => new VocabularyCache(cwd, createPolicyClient(pi, cwd)),
+  cache: (pi, cwd) => new VocabularyCache(cwd, createClient(pi.events, cwd)),
   config: (ctx) => loadSettings(ctx.cwd, ctx.isProjectTrusted()),
   prepare: (config, signal) => prepareApple(speechDir(), config.locale, signal),
   listen: (bin, config) => new Listening(startAppleStream(bin, MIC_RATE, config.locale)),
@@ -247,7 +247,7 @@ export function registerDictation(pi: ExtensionAPI, overrides: Partial<RuntimeDe
   const statusLine = (config: SpeechConfig, cleanup: string) =>
     [
       `Locale: ${config.locale ?? 'system'}`,
-      `vocabulary: ${vocabularyStatus()}`,
+      `vocabulary: ${vocabularyStatus() === 'incompatible' ? 'incompatible lockdown' : vocabularyStatus()}`,
       `cleanup: ${cleanup}`,
       `thinking: ${config.thinking ?? 'off'}`,
       `prompt: ${config.cleanupPrompt ? 'custom' : 'default'}`,

@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
+import { type FileClient, type ReadScopes } from '@repo/lockdown-bus'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { matchNames } from '../matching.js'
-import type { PolicyClient, PolicySnapshot } from '../speech-policy.js'
 import { type GitRun, runGit, scanVocabulary, VocabularyCache } from '../vocab.js'
 
 let base: string
@@ -49,22 +49,17 @@ function policy(initial = [cwd, other]) {
   let scopes = initial
   let denied = [path.join(cwd, 'blocked.ts')]
   const listeners = new Set<() => void>()
-  function snapshot(): PolicySnapshot {
-    return { generation, scopes, decisions: [] }
-  }
-  const client: PolicyClient = {
-    snapshot,
-    check(expected, paths) {
-      if (expected !== generation) return
-      return {
-        ...snapshot(),
-        decisions: paths.map((p) => ({
-          path: p,
-          allowed: scopes.some((s) => p === s || p.startsWith(s + path.sep)) && !denied.includes(p),
-          target: realpathSync(p),
-        })),
-      }
-    },
+  const client: FileClient = {
+    readScopes: async () => ({ generation, scopes }),
+    canReadFiles: async (paths, expected) =>
+      expected !== undefined && expected !== generation
+        ? undefined
+        : paths
+            .filter((p) => scopes.some((s) => p === s || p.startsWith(s + path.sep)) && !denied.includes(p))
+            .map((p) => ({ path: p, target: realpathSync(p) })),
+    canWriteFiles: async () => undefined,
+    evaluateFiles: async () => undefined,
+    generation: () => generation,
     subscribe(cb) {
       listeners.add(cb)
       return () => {
@@ -83,6 +78,8 @@ function policy(initial = [cwd, other]) {
   }
 }
 
+const snap = async (c: FileClient) => (await c.readScopes()) as ReadScopes
+
 describe('Git-backed policy-filtered vocabulary', () => {
   it('only scans authorized literal file operands, excludes denied and ignored and merges repositories', async () => {
     file(cwd, 'binary.ts', 'a\0b')
@@ -92,7 +89,7 @@ describe('Git-backed policy-filtered vocabulary', () => {
       seen.push({ dir, args })
       return runGit(dir, args, signal)
     }
-    const v = await scanVocabulary(cwd, p.client, p.client.snapshot()!, new AbortController().signal, git)
+    const v = await scanVocabulary(cwd, p.client, await snap(p.client), new AbortController().signal, git)
     expect(v.files.map((f) => f.path)).toEqual(
       expect.arrayContaining(['src/auth.ts', 'src/odd[one].ts', '../shared/shared.ts']),
     )
@@ -126,7 +123,7 @@ describe('Git-backed policy-filtered vocabulary', () => {
     mkdirSync(nonrepo)
     file(nonrepo, 'other.ts', 'const shouldNotScan=1')
     const p = policy([path.join(other, 'sub'), nonrepo])
-    const v = await scanVocabulary(cwd, p.client, p.client.snapshot()!, new AbortController().signal)
+    const v = await scanVocabulary(cwd, p.client, await snap(p.client), new AbortController().signal)
     expect(v.symbols.map((s) => s.name)).toEqual(['nestedFunction'])
     expect(v.files.map((f) => f.path)).toEqual(['../shared/sub/other.ts'])
   })
@@ -134,14 +131,14 @@ describe('Git-backed policy-filtered vocabulary', () => {
   it('checks and counts each file once when scopes nest, and still scans nested repositories', async () => {
     const p = policy([cwd, path.join(cwd, 'src')])
     const checked: string[] = []
-    const counting: PolicyClient = {
+    const counting: FileClient = {
       ...p.client,
-      check(generation, paths) {
+      canReadFiles(paths, generation, signal) {
         checked.push(...paths)
-        return p.client.check(generation, paths)
+        return p.client.canReadFiles(paths, generation, signal)
       },
     }
-    const v = await scanVocabulary(cwd, counting, counting.snapshot()!, new AbortController().signal)
+    const v = await scanVocabulary(cwd, counting, await snap(counting), new AbortController().signal)
     expect(checked.filter((f) => f === path.join(cwd, 'src/auth.ts'))).toHaveLength(1)
     expect(new Set(checked).size).toBe(checked.length)
     expect(v.files.filter((f) => f.path === 'src/auth.ts')).toHaveLength(1)
@@ -155,7 +152,7 @@ describe('Git-backed policy-filtered vocabulary', () => {
     file(inner, 'inner.ts', 'export function innerRepoName() {}')
     file(deep, 'deep.ts', 'export function deepRepoName() {}')
     const nested = policy([cwd, inner, outer, deep])
-    const all = await scanVocabulary(cwd, nested.client, nested.client.snapshot()!, new AbortController().signal)
+    const all = await scanVocabulary(cwd, nested.client, await snap(nested.client), new AbortController().signal)
     expect(all.symbols.map((s) => s.name)).toEqual(expect.arrayContaining(['innerRepoName', 'deepRepoName']))
   })
 
@@ -164,7 +161,7 @@ describe('Git-backed policy-filtered vocabulary', () => {
     const candidates = ['src/auth.ts', 'src/odd[one].ts', '.gitignore', 'alias.ts'].map((f) => path.join(cwd, f))
     p.change([cwd], candidates)
     const git = vi.fn<GitRun>(runGit)
-    const v = await scanVocabulary(cwd, p.client, p.client.snapshot()!, new AbortController().signal, git)
+    const v = await scanVocabulary(cwd, p.client, await snap(p.client), new AbortController().signal, git)
     expect(v.files).toEqual([])
     expect(git.mock.calls.some(([, args]) => args.includes('grep'))).toBe(false)
   })
@@ -228,22 +225,40 @@ describe('Git-backed policy-filtered vocabulary', () => {
     const cache = new VocabularyCache(cwd, p.client)
     expect(cache.status()).toBe('none')
     const warming = cache.warm()
+    await Promise.resolve()
     expect(cache.status()).toBe('scanning')
     await warming
     expect(cache.status()).toBe('ready')
     const everything = ['src/auth.ts', 'src/odd[one].ts', '.gitignore', 'alias.ts'].map((f) => path.join(cwd, f))
     p.change([cwd], everything)
+    await Promise.resolve()
     expect(cache.status()).toBe('scanning')
     await cache.warm()
     expect(cache.status()).toBe('none')
     cache.dispose()
 
     // No Lockdown responder: no snapshot, nothing scanned.
-    const absent: PolicyClient = { snapshot: () => undefined, check: () => undefined, subscribe: () => () => {} }
+    const absent: FileClient = {
+      readScopes: async () => undefined,
+      canReadFiles: async () => undefined,
+      canWriteFiles: async () => undefined,
+      evaluateFiles: async () => undefined,
+      generation: () => undefined,
+      subscribe: () => () => {},
+    }
     const skipped = new VocabularyCache(cwd, absent)
     await skipped.warm()
     expect(skipped.status()).toBe('none')
     skipped.dispose()
+  })
+
+  it('status: incompatible Lockdown yields an empty vocabulary', async () => {
+    const p = policy()
+    const client: FileClient = { ...p.client, readScopes: async () => 'incompatible' }
+    const cache = new VocabularyCache(cwd, client)
+    expect((await cache.warm()).files).toEqual([])
+    expect(cache.status()).toBe('incompatible')
+    cache.dispose()
   })
 
   it('single-flight and invalidation during a scan discard its pending snapshot', async () => {
@@ -264,11 +279,11 @@ describe('Git-backed policy-filtered vocabulary', () => {
     const cache = new VocabularyCache(cwd, p.client, git)
     const first = cache.warm()
     const joined = cache.warm()
-    expect(joined).toBe(first)
     await firstStarted
     p.change([cwd])
     release()
     expect((await first).files).toEqual([])
+    expect(await joined).toBe(await first)
     cache.dispose()
   })
 })

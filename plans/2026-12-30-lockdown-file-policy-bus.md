@@ -97,7 +97,11 @@ Both extensions switch `build` to esbuild bundling `src/index.ts` → `dist/inde
     - The null-target case is untested, because `resolveTarget` walks up to `/`, so no input yields `null`.
     - Pending: reload the session to confirm jiti loads `@repo/lockdown-bus` from source. Until step 3, Pi Speech's vocabulary is `none`, because it still uses the old channels.
     - Reload result: Lockdown loaded from source with the bus import. After the reload, Lockdown still blocked a `subagent` call (`[LOCKDOWN] Not allowed to perform action`), and `describe_vocab` reported `status: none`, as expected before step 3.
-- [ ] 3. Pi Speech: switch to the bus by deleting `speech-policy.ts`, making `vocab.ts` async, and updating the tests and README.
+- [x] 3. Pi Speech: switch to the bus by deleting `speech-policy.ts`, making `vocab.ts` async, and updating the tests and README.
+  - Results:
+    - Lint, format and type-check pass. `pi.events` fits the bus's structural `Bus` type. Tests have not been run.
+    - Two `'scanning'` asserts now await a microtask, because `warm()` awaits `readScopes()` first. Single-flight is asserted on resolved values, because an async `warm()` returns a new promise per call.
+    - Follow-up: in `lockdown-bus`, a reply that resolves after a change event sets `latest` back to the older generation. This is still fail-closed (later checks with the old generation are rejected, and the change starts a rescan), but `generation()` can briefly regress. Fix: only accept a reply generation when no change event arrived after the request was emitted.
 - [ ] 4. Build: add `bundle.mjs` with the hash `define`, bundle both extensions, drop the `.d.ts` files, and check `pnpm pack` output, including that the embedded hash is identical in both bundles.
 - [ ] 5. Hand over for a session reload and manual verification.
 

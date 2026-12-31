@@ -4,8 +4,9 @@ import { lstatSync, realpathSync } from 'node:fs'
 import path from 'node:path'
 import { promisify } from 'node:util'
 
+import { type FileClient, type ReadScopes } from '@repo/lockdown-bus'
+
 import { spokenWords } from './matching.js'
-import type { PolicyClient, PolicySnapshot } from './speech-policy.js'
 
 export interface VocabularyFile {
   path: string
@@ -19,7 +20,7 @@ export interface Vocabulary {
   symbols: VocabularySymbol[]
 }
 
-export type VocabularyStatus = 'scanning' | 'ready' | 'none'
+export type VocabularyStatus = 'scanning' | 'ready' | 'none' | 'incompatible'
 
 export function emptyVocabulary(): Vocabulary {
   return { files: [], symbols: [] }
@@ -114,8 +115,8 @@ function regularSource(scope: string, canonicalScope: string, relative: string, 
 /** Git selects candidates. Lockdown authorizes the exact paths before any content search. */
 export async function scanVocabulary(
   cwd: string,
-  policy: PolicyClient,
-  snapshot: PolicySnapshot,
+  policy: FileClient,
+  snapshot: ReadScopes,
   signal: AbortSignal,
   git: GitRun = runGit,
 ): Promise<Vocabulary> {
@@ -132,14 +133,14 @@ export async function scanVocabulary(
       abort.throwIfAborted()
       if (candidatesLeft <= 0) break
       try {
-        const checked = policy.check(snapshot.generation, [scope])
-        if (!checked) return emptyVocabulary()
-        const scopeDecision = checked.decisions[0]
-        if (!scopeDecision?.allowed || !scopeDecision.target || !lstatSync(scope).isDirectory()) {
+        const checked = await policy.canReadFiles([scope], snapshot.generation, abort)
+        if (!Array.isArray(checked)) return emptyVocabulary()
+        const scopeMatch = checked[0]
+        if (scopeMatch?.path !== scope || !scopeMatch.target || !lstatSync(scope).isDirectory()) {
           continue
         }
         const canonicalScope = realpathSync(scope)
-        if (canonicalScope !== scopeDecision.target) {
+        if (canonicalScope !== scopeMatch.target) {
           continue
         }
         const repo = (await git(scope, ['rev-parse', '--show-toplevel'], abort)).trim()
@@ -159,22 +160,18 @@ export async function scanVocabulary(
           abort.throwIfAborted()
           const batch = candidates.slice(offset, offset + BATCH)
           const paths = batch.map((relative) => path.resolve(scope, relative))
-          const reply = policy.check(snapshot.generation, paths)
-          if (!reply) return emptyVocabulary()
+          const reply = await policy.canReadFiles(paths, snapshot.generation, abort)
+          if (!Array.isArray(reply)) return emptyVocabulary()
+          const allowed = new Map(reply.map((m) => [m.path, m.target]))
           const approved = new Map<string, VocabularyFile>()
           for (const [index, relative] of batch.entries()) {
             const source = paths[index]
-            const decision = reply.decisions[index]
-            if (
-              !source ||
-              !decision?.allowed ||
-              !decision.target ||
-              !regularSource(scope, canonicalScope, relative, decision.target)
-            ) {
+            const target = source !== undefined ? allowed.get(source) : undefined
+            if (!source || !target || !regularSource(scope, canonicalScope, relative, target)) {
               continue
             }
-            if (seen.has(decision.target)) continue
-            const file = { source: decision.target, path: path.relative(cwd, source).split(path.sep).join('/') }
+            if (seen.has(target)) continue
+            const file = { source: target, path: path.relative(cwd, source).split(path.sep).join('/') }
             approved.set(relative, file)
           }
           if (approved.size === 0) continue // Never invoke an unscoped grep.
@@ -233,7 +230,7 @@ export async function scanVocabulary(
   }
   // Collection consistency check, not an outbound model check. Permission changes
   // during this scan invalidate the entire result; recording snapshots are retained.
-  if (signal.aborted || policy.snapshot()?.generation !== snapshot.generation) return emptyVocabulary()
+  if (signal.aborted || policy.generation() !== snapshot.generation) return emptyVocabulary()
   const weight = (v: { name: string; count: number }) =>
     v.count * (spokenWords(v.name, false).length > 1 ? 4 : v.name.length >= 7 ? 1 : 0.25)
   result.symbols = [...counts.values()]
@@ -260,10 +257,11 @@ export class VocabularyCache {
   private pending: Pending | undefined
   private unsubscribe: () => void
   private disposed = false
+  private incompatible = false
 
   constructor(
     private readonly cwd: string,
-    private readonly policy: PolicyClient,
+    private readonly policy: FileClient,
     private readonly git: GitRun = runGit,
     private readonly now = Date.now,
   ) {
@@ -279,12 +277,12 @@ export class VocabularyCache {
     this.pending = undefined
   }
 
-  warm(): Promise<Vocabulary> {
-    if (this.disposed) return Promise.resolve(emptyVocabulary())
-    const snapshot = this.policy.snapshot()
-    if (!snapshot) return Promise.resolve(emptyVocabulary())
-    if (this.entry?.generation === snapshot.generation && this.now() - this.entry.at < TTL)
-      return Promise.resolve(this.entry.vocabulary)
+  async warm(): Promise<Vocabulary> {
+    if (this.disposed) return emptyVocabulary()
+    const snapshot = await this.policy.readScopes()
+    this.incompatible = snapshot === 'incompatible'
+    if (this.disposed || snapshot === undefined || snapshot === 'incompatible') return emptyVocabulary()
+    if (this.entry?.generation === snapshot.generation && this.now() - this.entry.at < TTL) return this.entry.vocabulary
     if (this.pending?.generation === snapshot.generation) return this.pending.promise
     // Keep the expired entry: get() serves it until this rescan lands.
     this.pending?.controller.abort()
@@ -293,7 +291,7 @@ export class VocabularyCache {
     const promise = scanVocabulary(this.cwd, this.policy, snapshot, controller.signal, this.git)
       .catch(() => emptyVocabulary())
       .then((vocabulary) => {
-        const valid = !controller.signal.aborted && !this.disposed && this.policy.snapshot()?.generation === generation
+        const valid = !controller.signal.aborted && !this.disposed && this.policy.generation() === generation
         if (this.pending?.controller === controller) {
           this.pending = undefined
           if (valid) this.entry = { at: this.now(), generation, vocabulary }
@@ -306,7 +304,7 @@ export class VocabularyCache {
 
   /** Current entry for this policy generation (empty before the first scan); starts a rescan if missing or expired. */
   get(): Promise<Vocabulary> {
-    const generation = this.policy.snapshot()?.generation
+    const generation = this.policy.generation()
     const entry = this.entry?.generation === generation ? this.entry : undefined
     if (!entry || this.now() - entry.at >= TTL) void this.warm()
     return Promise.resolve(entry?.vocabulary ?? emptyVocabulary())
@@ -315,8 +313,8 @@ export class VocabularyCache {
   /** Live state for display: a scan in progress, a non-empty current entry, or nothing usable. */
   status(): VocabularyStatus {
     if (this.pending) return 'scanning'
-    const vocabulary =
-      this.entry?.generation === this.policy.snapshot()?.generation ? this.entry?.vocabulary : undefined
+    if (this.incompatible) return 'incompatible'
+    const vocabulary = this.entry?.generation === this.policy.generation() ? this.entry?.vocabulary : undefined
     return vocabulary && (vocabulary.files.length || vocabulary.symbols.length) ? 'ready' : 'none'
   }
 
