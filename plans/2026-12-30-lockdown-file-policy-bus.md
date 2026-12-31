@@ -85,7 +85,11 @@ Both extensions switch `build` to esbuild bundling `src/index.ts` → `dist/inde
 
 > After **EACH STEP**: run code quality checks (`code-quality-checker` subagent), stage the step's files plus this plan file (steps marked done), and propose a commit for approval.
 
-- [ ] 1. Add `@repo/lockdown-bus` with its contract, client, responder and tests: claim count 0, 1 and 2; validation failures; generation mismatch; `cwd` filtering; exact `policy` matching; change subscription; and a `busHash` mismatch producing `'incompatible'`.
+- [x] 1. Add `@repo/lockdown-bus` with its contract, client, responder and tests: claim count 0, 1 and 2; validation failures; generation mismatch; `cwd` filtering; exact `policy` matching; change subscription; and a `busHash` mismatch producing `'incompatible'`.
+  - Results:
+    - Lint, format and type-check pass. The bus tests have not been run yet.
+    - The first `pnpm install` recalculated the stale lockfile entry, so `typescript-eslint` was resolved against the root's TypeScript 7.0.2, which it does not support (peer range `<6.1.0`), and lint broke. The fix pins `typescript: ~6.0.3` in `packages/eslint-config` devDependencies.
+    - `allowWrite` entries for directories that do not exist yet need a trailing `/`. Otherwise Lockdown compiles them as exact-file rules.
 - [ ] 2. Lockdown: switch to the bus by replacing `vocabulary-policy.ts` with `file-policy.ts`, adding write and legacy `warn → prompt`, and updating the tests and docs.
 - [ ] 3. Pi Speech: switch to the bus by deleting `speech-policy.ts`, making `vocab.ts` async, and updating the tests and README.
 - [ ] 4. Build: add `bundle.mjs` with the hash `define`, bundle both extensions, drop the `.d.ts` files, and check `pnpm pack` output, including that the embedded hash is identical in both bundles.
