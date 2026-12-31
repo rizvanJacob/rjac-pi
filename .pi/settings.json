@@ -1,8 +1,9 @@
 {
   "packages": [
-    "../packages/pi-lockdown/src/index.ts",
     "../packages/internal/release-tools/src/index.ts",
+    "../packages/pi-lockdown/src/index.ts",
     "../packages/pi-herdr-tools/src/index.ts",
+    "../packages/pi-speech/src/index.ts",
     "npm:@plannotator/pi-extension",
     "npm:@dotc/pi-platform-ai-provider",
     "npm:@dotc/pi-core"
@@ -69,13 +70,15 @@
       "hc_observe_subagent": "allow",
       "hc_manage_subagent": "allow",
       "hc_observe_all": "block",
-      "hc_manage_all": "block"
+      "hc_manage_all": "block",
+      "describe_vocab": "allow",
+      "describe_last_dictation": "allow"
     },
     "defaultTools": ["read", "edit", "write", "grep", "find", "ls"],
     "fileAccess": {
       "denyRead": ["**/.env*", "**/.git/**", "**/node_modules/**"],
       "allowRead": [".", "./**/.env.development"],
-      "allowWrite": [],
+      "allowWrite": ["packages/pi-speech/src"],
       "denyWrite": ["**/.env*", "**/.git/**", "**/node_modules/**", ":external"]
     }
   },
@@ -119,5 +122,9 @@
       "allowWrite": [],
       "denyWrite": ["*"]
     }
+  },
+  "speech": {
+    "model": "platform-ai/bedrock.claude-haiku-5-5",
+    "thinking": "off"
   }
 }
