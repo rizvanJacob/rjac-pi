@@ -124,6 +124,51 @@ Lockdown and Pi Speech each list it as a `devDependency` (`workspace:*`). Their 
 - Pro: one definition of the protocol, type-checked on both sides. Neither extension depends on the other, and nothing extra is published to npm. Live state, per-cwd filtering, duplicate-responder detection and independent loading are all kept from B1. Each extension carries its own copy of the stateless bus code, which is harmless under `moduleCache: false`.
 - Con: it adds a bundler to two packages' build scripts, and esbuild becomes a direct dev dependency. Published packages stop shipping type declarations. A Lockdown and a Pi Speech built from different repo revisions can embed different bus code. A reply that fails validation fails closed. Spoofing when Lockdown is absent is unchanged from B1.
 
+### Part C: Bus verification
+
+Lockdown and Pi Speech are released separately, so a user can install two builds that embed different bus revisions. The reply validators reject a wrong shape, but not a change in meaning, such as `policy` switching from exact match to a threshold. Separately, any extension in the process can answer the request.
+
+One constraint applies to every option. All extensions run in one Node process with shared access to `pi.events`, the filesystem and each other's loaded code. Anything an extension embeds to prove its identity (a hash, a secret, a private key) ships in its published bundle and can be copied. Runtime messages can therefore be checked for **compatibility**, but not **authenticated**. Against impersonation, the defence stays the same: duplicate claims fail closed while Lockdown is loaded.
+
+#### C1: Validators only (status quo)
+
+No extra check. The consumer relies on payload validation.
+
+- Pro: nothing to add.
+- Con: a semantic change in the bus that keeps the same payload shape goes undetected.
+
+#### C2: Hand-bumped protocol number
+
+The bus exports `PROTOCOL = 1`, and both sides send and compare it. A developer bumps it when the contract's meaning changes.
+
+- Pro: the packages stay independently releasable until a real break. Source builds and published builds interoperate.
+- Con: it depends on someone remembering to bump it, and a missed bump fails open to a semantic mismatch.
+
+#### C3: Build-time content hash of the bus source
+
+At bundle time, esbuild computes the SHA-256 of `packages/internal/lockdown-bus/src/index.ts` and injects it with `define`. When running from source, the hash falls back to `'dev'`, which is valid because both extensions then load the same file. The request carries `busHash`. On a mismatch, the responder still claims the request but answers `incompatible`, so the consumer can tell "wrong version" apart from "Lockdown absent". The consumer fails closed and reports it, e.g. `vocabulary: incompatible lockdown`.
+
+- Pro: automatic and exact. Any bus change is detected without a manual step.
+- Con: any edit to the bus, even a comment, makes the two extensions incompatible until both are rebuilt, so they must be released together. A source build never matches a published build, which fails closed.
+
+#### C4: Signed messages
+
+A key pair is created. Lockdown signs each reply, and Pi Speech verifies the signature with an embedded public key.
+
+- Pro: on paper, it proves the reply came from Lockdown.
+- Con: signing happens at runtime inside Lockdown, so the private key must ship in Lockdown's published bundle, and anyone can extract it. That gives no more assurance than C3. It also needs a CI secret and separate dev and prod keys or builds. Rejected.
+
+#### C5: Shared secret challenge-response
+
+The consumer sends a nonce, and the responder returns an HMAC of it under a secret embedded in both bundles.
+
+- Pro: none beyond C3.
+- Con: the secret ships in both bundles, so it fails the same way as C4. Rejected.
+
+#### Out of scope: package provenance
+
+Verifying that the _installed_ Lockdown came from this repository is an install-time concern, not a runtime one. npm provenance via GitHub Actions OIDC addresses it without a long-lived signing key. `publish.yml` already grants `id-token: write`, but its publish command does not pass `--provenance`.
+
 ## Proposed Solution
 
 **Request shape: A4** (single async `evaluateFiles({ action, paths, policy = 'allow' })` returning the matching paths, with `readScopes()` separate). **Transport: B5** (internal bus package bundled into both extensions, over `pi.events`).
@@ -131,6 +176,8 @@ Lockdown and Pi Speech each list it as a `devDependency` (`workspace:*`). Their 
 A4 is chosen because it answers read and write through one endpoint. It reuses Lockdown's existing `evaluateFilePath` outcomes (`allow | prompt | block`) instead of inventing a parallel boolean API. The `policy` filter removes A2's post-processing, and defaulting it to `'allow'` makes the safe answer the one consumers get without asking. `canReadFiles` / `canWriteFiles` stay as one-line helpers, so the ergonomics of A1 are kept without fixing "prompt means no" into Lockdown. The trade-off is that a consumer needing all three outcomes makes several calls, which no current consumer does.
 
 B5 is chosen because "call Lockdown directly" can only see live policy if the call reaches the instance Pi loaded, and `moduleCache: false` means an import never does. B2 therefore fails the live-policy requirement. B3 meets it only through a global that loses duplicate detection and cwd scoping. B4 and B5 both deliver the real benefit of a dependency, a single type-checked contract, and keep the properties of the bus that the security design relies on: live state, per-cwd filtering, fail-closed on zero or multiple responders, and independent loading. B5 is preferred over B4 because Pi Speech does not depend on Lockdown, and the contract never becomes a published package, which would have no use on its own. The trade-offs accepted are a bundled build with no shipped `.d.ts` files, and continued spoofability when Lockdown is not loaded. The latter is already documented and only ever degrades to "no Lockdown policy", which is the user's explicit configuration.
+
+**Bus verification: C3** (build-time content hash). C3 is chosen over C2 because it needs no manual step and cannot drift silently. A missed C2 bump would fail open to a semantic mismatch, while a C3 mismatch always fails closed. The trade-off is that Lockdown and Pi Speech must be released together whenever the bus changes, which is acceptable while both are maintained in this repo. Authentication (C4, C5) is rejected because in-process secrets cannot be kept. Impersonation remains covered only by duplicate-claim detection while Lockdown is loaded.
 
 Verification: `pnpm pack` each package and confirm `dist/index.js` contains the bus code and no `@repo/lockdown-bus` import. Then load both with `pi -e … -e …` and run one vocabulary scan.
 
