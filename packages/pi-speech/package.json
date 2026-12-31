@@ -1,0 +1,51 @@
+{
+  "name": "@rjac/pi-speech",
+  "version": "0.1.0",
+  "description": "Native macOS dictation with scoped repository vocabulary and optional strict transcript cleanup.",
+  "author": "R Jacob",
+  "contributors": [
+    "Jarno Keskikangas (upstream pi-speech)"
+  ],
+  "license": "MIT",
+  "type": "module",
+  "keywords": [
+    "pi-speech",
+    "pi-package",
+    "dictation"
+  ],
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "check-types": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "node ../internal/lockdown-bus/scripts/bundle.mjs src/index.ts dist/index.js && node scripts/copy-swift.mjs",
+    "prepublishOnly": "pnpm build"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ],
+  "pi": {
+    "extensions": [
+      "dist/index.js"
+    ]
+  },
+  "devDependencies": {
+    "@repo/eslint-config": "workspace:*",
+    "@repo/lockdown-bus": "workspace:*",
+    "@types/node": "^22.20.5",
+    "eslint": "^10.12.0",
+    "typescript": "^7.0.2",
+    "vitest": "^5.0.5"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "^1.0.4",
+    "@earendil-works/pi-tui": "^1.0.4"
+  }
+}

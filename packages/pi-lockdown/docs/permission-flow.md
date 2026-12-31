@@ -106,3 +106,7 @@ flowchart LR
 - `write` calls with empty content are blocked as a soft-delete guard.
 - Custom tools never use the path policy; they use their `customTools` level, edited from the same `/lockdown:session-permissions` menu.
 - Legacy configs (the `external` / `internal` matrix) run the old engine and its `warn` prompts. See the package README.
+
+### Trusted file-policy consumers
+
+The `@repo/lockdown-bus` file-policy interface evaluates existing live permissions without invoking a tool or entering the prompt branch. It supplies allowed explicit read directory roots and generic read/write batch queries that return only paths whose outcome exactly matches the requested policy (default `allow`), including canonical targets; no model can invoke it as a tool. Policy changes invalidate the consumer cache. The consumer must filter Git candidates before opening source files, and exclude every non-allow path (including a soft read denial).

@@ -205,3 +205,9 @@ Resolution order for a **subagent** process: (1) project `lockdownSubagent`, (2)
 In interactive sessions a new-mode file prompt offers **Allow once**, **Allow for this session** and **Block**; legacy and custom-tool prompts offer **Yes** / **No**. **Allow for this session** adds the requested path to `allowRead` for reads (`read`, `grep`, `find`, `ls`) or `allowWrite` for edits and writes, in the same in-memory lists `/lockdown:session-permissions` edits. A grant covers the requested path only and not its resolved target, so a prompt raised by a symlinked target can repeat.
 
 In headless sessions (no UI, e.g. subagents in `--mode json`) the confirmation cannot be shown, so every prompt is treated as block (fail-closed). Session grants live in the running process, so subagents never inherit them.
+
+### Trusted file-policy consumers (Pi Speech)
+
+Trusted extensions (Pi Speech) query the live file policy over the internal `@repo/lockdown-bus` contract, bundled into each extension (not an agent tool), on the `rjac:lockdown:files:request` / `rjac:lockdown:files:changed` channels. The async queries are `readScopes()` and `evaluateFiles({ action: 'read' | 'write', paths, policy = 'allow' })`, which return only the paths whose outcome exactly matches `policy`. In legacy mode `warn` means `prompt`, and write takes the stricter of write/edit. The responder claims a request synchronously, so absent or duplicate responders fail closed; a build hash mismatch is reported as incompatible. The interface never grants permission, shows prompts, or reads file contents.
+
+Explicit directory entries in `allowRead` can extend Git vocabulary collection to another repository. Exact file grants, globs and `*`/`:external` do not expand discovery to a repository parent or the entire filesystem. Non-allowed paths (including soft read denials) are excluded from automatic vocabulary. Ordinary interactive tool approvals remain unchanged.
