@@ -14,10 +14,8 @@
     "dictation"
   ],
   "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
   },
@@ -26,7 +24,7 @@
     "lint:fix": "eslint . --fix",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json && node scripts/copy-swift.mjs",
+    "build": "node ../internal/lockdown-bus/scripts/bundle.mjs src/index.ts dist/index.js && node scripts/copy-swift.mjs",
     "prepublishOnly": "pnpm build"
   },
   "files": [

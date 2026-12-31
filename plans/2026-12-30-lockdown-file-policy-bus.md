@@ -103,7 +103,16 @@ Both extensions switch `build` to esbuild bundling `src/index.ts` → `dist/inde
     - Two `'scanning'` asserts now await a microtask, because `warm()` awaits `readScopes()` first. Single-flight is asserted on resolved values, because an async `warm()` returns a new promise per call.
     - Follow-up: in `lockdown-bus`, a reply that resolves after a change event sets `latest` back to the older generation. This is still fail-closed (later checks with the old generation are rejected, and the change starts a rescan), but `generation()` can briefly regress. Fix: only accept a reply generation when no change event arrived after the request was emitted.
     - Live check (source, `'dev'` hash): after a reload, `describe_vocab` reports `status: ready` with 406 files and 1539 symbols. `.env*` files are excluded: the `.env` filter matched 0 files.
-- [ ] 4. Build: add `bundle.mjs` with the hash `define`, bundle both extensions, drop the `.d.ts` files, and check `pnpm pack` output, including that the embedded hash is identical in both bundles.
+- [x] 4. Build: add `bundle.mjs` with the hash `define`, bundle both extensions, drop the `.d.ts` files, and check `pnpm pack` output, including that the embedded hash is identical in both bundles.
+  - Results:
+    - Lint, format and type-check pass. `pnpm build` succeeds, and both bundles print `bus 55dc197495dc`.
+    - Each `dist/` holds only `index.js`, plus `apple-stt.swift` for Pi Speech.
+    - Neither bundle contains a `@repo/lockdown-bus` or `.ts` import, and `__LOCKDOWN_BUS_HASH__` is replaced by the full hash. The only bare imports are `@earendil-works/*` (both) and `zod` (Lockdown).
+    - Pi Speech's `SWIFT_SOURCE` still resolves `./apple-stt.swift` via `import.meta.url`.
+    - `@repo/lockdown-bus` gains a no-op `build`, so turbo's `^build` invalidates both bundles when the bus changes.
+    - `bundle.mjs` imports `process` and `URL` from Node and declares `console` as a global, because the shared eslint config only applies Node globals to `*.ts`.
+    - Not done: `pnpm pack` (`pack` is not an allowed script). The bundles' contents were checked directly.
+    - `tsconfig.build.json` in both extensions is now unused by `build`, and has been left in place.
 - [ ] 5. Hand over for a session reload and manual verification.
 
 Between steps 2 and 3, the two packages speak different protocols. That is acceptable because neither change has been released.

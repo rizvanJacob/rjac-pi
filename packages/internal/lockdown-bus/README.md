@@ -11,6 +11,8 @@ Private contract for the Lockdown file-policy bus: channel names, types, validat
 
 ## BUS_HASH
 
-`BUS_HASH` is `'dev'` when loaded from source (both sides share this file) and the real content hash when bundled (the bundle script arrives in step 4). A mismatch yields `'incompatible'`.
+`BUS_HASH` is `'dev'` when loaded from source (both sides share this file) and the real content hash when bundled (see below). A mismatch yields `'incompatible'`.
+
+`scripts/bundle.mjs` is called from each extension's `build` (`node ../internal/lockdown-bus/scripts/bundle.mjs <entry> <outfile> [--external <name>]...`). It hashes `src/index.ts` with SHA-256 and injects the hash via esbuild `define`; `@earendil-works/*` and `typebox` stay external. Any bus edit requires rebuilding and releasing both extensions together. The no-op `build` script exists only so Turbo's `^build` dependency invalidates both extensions' cached bundles when the bus source changes.
 
 This is compatibility checking, not authentication: any extension can emit or answer on the bus.

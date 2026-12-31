@@ -6,10 +6,8 @@
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     }
   },
@@ -22,7 +20,7 @@
     "lint:fix": "eslint . --fix",
     "check-types": "tsc --noEmit",
     "test": "vitest run --passWithNoTests",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "node ../internal/lockdown-bus/scripts/bundle.mjs src/index.ts dist/index.js --external zod",
     "prepublishOnly": "pnpm build"
   },
   "files": [
