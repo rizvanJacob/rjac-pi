@@ -113,7 +113,15 @@ Both extensions switch `build` to esbuild bundling `src/index.ts` → `dist/inde
     - `bundle.mjs` imports `process` and `URL` from Node and declares `console` as a global, because the shared eslint config only applies Node globals to `*.ts`.
     - Not done: `pnpm pack` (`pack` is not an allowed script). The bundles' contents were checked directly.
     - `tsconfig.build.json` in both extensions is now unused by `build`, and has been left in place.
-- [ ] 5. Hand over for a session reload and manual verification.
+- [x] 5. Hand over for a session reload and manual verification.
+  - Results (settings `packages` entries swapped by the agent, one reload per case):
+    - **Both bundled** (`dist/index.js`, real hash `55dc197495dc`): `describe_vocab` reports `ready` with 407 files and 1544 symbols, and Lockdown still blocks `subagent`.
+    - **Rescan on a permission change:** after adding `bundle.mjs` to session `denyRead` via `/lockdown:session-permissions`, it dropped out (filter matches 0; totals 407→406 files, 1544→1539 symbols) and the status stayed `ready`.
+    - **Duplicate Lockdown** (`src` + `dist`): `none` with 0 files (ambiguous claims fail closed), and Lockdown still blocks.
+    - **Source Lockdown with bundled Pi Speech** (`'dev'` against the real hash): `describe_vocab` reports `incompatible` with 0 files.
+    - **No Lockdown:** skipped at the user's request, so the session never ran without Lockdown. The `undefined` path is covered by the bus unit tests and the source-mode check in step 2.
+    - `.pi/settings.json` `packages` is restored to the `src` entries.
+  - Tests: `pnpm test` passes in every package: lockdown-bus 14, pi-lockdown 104, pi-speech 41, plus the unchanged packages.
 
 Between steps 2 and 3, the two packages speak different protocols. That is acceptable because neither change has been released.
 
