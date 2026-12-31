@@ -206,8 +206,8 @@ In interactive sessions a new-mode file prompt offers **Allow once**, **Allow fo
 
 In headless sessions (no UI, e.g. subagents in `--mode json`) the confirmation cannot be shown, so every prompt is treated as block (fail-closed). Session grants live in the running process, so subagents never inherit them.
 
-### Pi Speech vocabulary integration
+### Trusted file-policy consumers (Pi Speech)
 
-Trusted Pi Speech instances can query the live vocabulary read scope via the versioned `rjac:lockdown:vocabulary:request:v1` / `reply:v1` event pair (not an agent tool). The request has an ID, working directory, optional generation and at most 256 paths; replies carry permitted concrete directory scopes, the generation, and per-path allowed/canonical-target decisions. Changes emit `rjac:lockdown:vocabulary:changed:v1`. The interface never grants permission, shows prompts, or reads source contents.
+Trusted extensions (Pi Speech) query the live file policy over the internal `@repo/lockdown-bus` contract, bundled into each extension (not an agent tool), on the `rjac:lockdown:files:request` / `rjac:lockdown:files:changed` channels. The async queries are `readScopes()` and `evaluateFiles({ action: 'read' | 'write', paths, policy = 'allow' })`, which return only the paths whose outcome exactly matches `policy`. In legacy mode `warn` means `prompt`, and write takes the stricter of write/edit. The responder claims a request synchronously, so absent or duplicate responders fail closed; a build hash mismatch is reported as incompatible. The interface never grants permission, shows prompts, or reads file contents.
 
 Explicit directory entries in `allowRead` can extend Git vocabulary collection to another repository. Exact file grants, globs and `*`/`:external` do not expand discovery to a repository parent or the entire filesystem. Non-allowed paths (including soft read denials) are excluded from automatic vocabulary. Ordinary interactive tool approvals remain unchanged.
