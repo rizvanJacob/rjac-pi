@@ -102,6 +102,7 @@ Both extensions switch `build` to esbuild bundling `src/index.ts` → `dist/inde
     - Lint, format and type-check pass. `pi.events` fits the bus's structural `Bus` type. Tests have not been run.
     - Two `'scanning'` asserts now await a microtask, because `warm()` awaits `readScopes()` first. Single-flight is asserted on resolved values, because an async `warm()` returns a new promise per call.
     - Follow-up: in `lockdown-bus`, a reply that resolves after a change event sets `latest` back to the older generation. This is still fail-closed (later checks with the old generation are rejected, and the change starts a rescan), but `generation()` can briefly regress. Fix: only accept a reply generation when no change event arrived after the request was emitted.
+    - Live check (source, `'dev'` hash): after a reload, `describe_vocab` reports `status: ready` with 406 files and 1539 symbols. `.env*` files are excluded: the `.env` filter matched 0 files.
 - [ ] 4. Build: add `bundle.mjs` with the hash `define`, bundle both extensions, drop the `.d.ts` files, and check `pnpm pack` output, including that the embedded hash is identical in both bundles.
 - [ ] 5. Hand over for a session reload and manual verification.
 
