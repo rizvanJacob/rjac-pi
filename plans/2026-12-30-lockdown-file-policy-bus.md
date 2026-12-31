@@ -96,6 +96,7 @@ Both extensions switch `build` to esbuild bundling `src/index.ts` → `dist/inde
     - Legacy levels map through a `Record<string, FilePolicy>`, because `LockdownLevel` widens to `string` (`lockdownLevelOptions` has no `as const`). Unknown levels fail closed to `block`.
     - The null-target case is untested, because `resolveTarget` walks up to `/`, so no input yields `null`.
     - Pending: reload the session to confirm jiti loads `@repo/lockdown-bus` from source. Until step 3, Pi Speech's vocabulary is `none`, because it still uses the old channels.
+    - Reload result: Lockdown loaded from source with the bus import. After the reload, Lockdown still blocked a `subagent` call (`[LOCKDOWN] Not allowed to perform action`), and `describe_vocab` reported `status: none`, as expected before step 3.
 - [ ] 3. Pi Speech: switch to the bus by deleting `speech-policy.ts`, making `vocab.ts` async, and updating the tests and README.
 - [ ] 4. Build: add `bundle.mjs` with the hash `define`, bundle both extensions, drop the `.d.ts` files, and check `pnpm pack` output, including that the embedded hash is identical in both bundles.
 - [ ] 5. Hand over for a session reload and manual verification.
